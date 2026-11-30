@@ -269,6 +269,7 @@ end
     core = CoreConnection(context; self=true)
     stream = Stream(core, "unused-notifications")
     try
+        @test core.events[].remove_id == C_NULL
         @test core.events[].remove_mem == C_NULL
         @test stream.events[].command == C_NULL
     finally

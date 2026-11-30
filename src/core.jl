@@ -625,7 +625,13 @@ function _core_events(core::T) where {T<:CoreConnection}
         Cvoid,
         (Ref{T}, UInt32, Cint, Cint, Cstring),
     )
-    remove_id = @cfunction(_core_remove_id, Cvoid, (Ref{T}, UInt32))
+    # PipeWire retires proxy IDs through its own listener. Enter Julia only
+    # when the caller subscribed to the notification.
+    remove_id = core.callbacks.on_remove_id === nothing ? _NULL_CALLBACK : @cfunction(
+        _core_remove_id,
+        Cvoid,
+        (Ref{T}, UInt32),
+    )
     bound_id = @cfunction(
         _core_bound_id,
         Cvoid,
