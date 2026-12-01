@@ -7773,6 +7773,20 @@ function pw_filter_queue_buffer(port_data, buffer)
 end
 
 """
+    pw_filter_queue_ndarray(port_data, data, size, stride, header, metadata, deadline_nsec, handoff_nsec)
+
+Queue a packed ndarray on a mapped output port. The payload, Header and optional additional record must match its negotiated formats. Returns -EAGAIN without an available buffer and -ETIME after recycling an expired payload as an empty buffer. The optional handoff time uses CLOCK\\_MONOTONIC. The handoff does not establish receiver delivery. RT safe.
+
+### Prototype
+```c
+int pw_filter_queue_ndarray(void *port_data, const void *data, uint32_t size, int32_t stride, const struct spa_meta_header *header, const struct spa_meta *metadata, uint64_t deadline_nsec, uint64_t *handoff_nsec);
+```
+"""
+function pw_filter_queue_ndarray(port_data, data, size, stride, header, metadata, deadline_nsec, handoff_nsec)
+    @ccall libpipewire_ao.pw_filter_queue_ndarray(port_data::Ptr{Cvoid}, data::Ptr{Cvoid}, size::UInt32, stride::Int32, header::Ptr{spa_meta_header}, metadata::Ptr{spa_meta}, deadline_nsec::UInt64, handoff_nsec::Ptr{UInt64})::Cint
+end
+
+"""
     pw_filter_get_dsp_buffer(port_data, n_samples)
 
 Get a data pointer to the buffer data. RT safe.
@@ -7883,6 +7897,7 @@ Standalone ndarray filter execution options.
 | PW\\_NDARRAY\\_FILTER\\_FLAG\\_OWNER\\_PROPERTIES      | Publish and accept the scientific owner's scalar Props surface.  Version 2 property callbacks are required. Property requests execute on the owned main-loop thread. The owner calls [`pw_ndarray_filter_notify_properties`](@ref)() after a requested value becomes active at a frame boundary.                                                                                                                                                                                                                                                                                                                                    |
 | PW\\_NDARRAY\\_FILTER\\_FLAG\\_OWNER\\_RESET\\_CONTROL | Accept Version 1 owner-mediated processing-state reset requests.  Version 2 reset() is required. Reset is accepted only while processing is stopped and no run-control transition is pending.                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | PW\\_NDARRAY\\_FILTER\\_FLAG\\_FIFO\\_INPUTS           | Admit frame-data inputs in FIFO order without helper-side drops.  Each valid dequeued input is retained until it has been presented to the process callback exactly once or processing terminates. Missing peer inputs or output buffers therefore apply bounded back pressure through the negotiated PipeWire buffer pools. After a callback, already queued input requests another graph cycle. The graph driver must service PipeWire RequestProcess commands, or provide its next scheduled cycle, for that input to make progress without another arrival. Leave this unset for the ordinary PipeWire drain-to-latest policy.  |
+| PW\\_NDARRAY\\_FILTER\\_FLAG\\_DRIVER\\_CLOCK          | Process on PipeWire driver cycles, including cycles without new input. Requires independent inputs and excludes FIFO input admission. The node name is its PipeWire group for driver selection.                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 """
 const pw_ndarray_filter_flags = UInt32
 const PW_NDARRAY_FILTER_FLAG_NONE = 0 % UInt32
@@ -7892,19 +7907,22 @@ const PW_NDARRAY_FILTER_FLAG_OWNER_RUN_CONTROL = 4 % UInt32
 const PW_NDARRAY_FILTER_FLAG_OWNER_PROPERTIES = 8 % UInt32
 const PW_NDARRAY_FILTER_FLAG_OWNER_RESET_CONTROL = 16 % UInt32
 const PW_NDARRAY_FILTER_FLAG_FIFO_INPUTS = 32 % UInt32
+const PW_NDARRAY_FILTER_FLAG_DRIVER_CLOCK = 64 % UInt32
 
 """
     pw_ndarray_filter_port_flags
 
 Static ndarray-filter Port roles.
 
-| Enumerator                                      | Note                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| :---------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| PW\\_NDARRAY\\_FILTER\\_PORT\\_FLAG\\_PARAMETER | Sparse input Parameter Port prepared away from repeated processing.  Parameter Ports must be inputs and must not declare a repeated rate. Their buffers are delivered to update\\_parameter() on a bounded worker rather than to the frame process callback. A buffer whose first data chunk has size zero means that no replacement is present in that graph cycle; it is recycled without invoking update\\_parameter().  |
+| Enumerator                                              | Note                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| :------------------------------------------------------ | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| PW\\_NDARRAY\\_FILTER\\_PORT\\_FLAG\\_PARAMETER         | Sparse input Parameter Port prepared away from repeated processing.  Parameter Ports must be inputs and must not declare a repeated rate. Their buffers are delivered to update\\_parameter() on a bounded worker rather than to the frame process callback. A buffer whose first data chunk has size zero means that no replacement is present in that graph cycle; it is recycled without invoking update\\_parameter().  |
+| PW\\_NDARRAY\\_FILTER\\_PORT\\_FLAG\\_OPTIONAL\\_OUTPUT | A clocked output that may be unavailable without blocking other outputs.                                                                                                                                                                                                                                                                                                                                                    |
 """
 const pw_ndarray_filter_port_flags = UInt32
 const PW_NDARRAY_FILTER_PORT_FLAG_NONE = 0 % UInt32
 const PW_NDARRAY_FILTER_PORT_FLAG_PARAMETER = 1 % UInt32
+const PW_NDARRAY_FILTER_PORT_FLAG_OPTIONAL_OUTPUT = 2 % UInt32
 
 """
     pw_ndarray_filter_buffer_flags
@@ -8047,6 +8065,20 @@ end
 
 """Opaque owner of one main loop, PipeWire filter, and copied declaration."""
 mutable struct pw_ndarray_filter end
+
+"""
+    pw_ndarray_filter_get_clock(filter, clock)
+
+Copy the current PipeWire driver clock from the process callback. Returns one on a driver discontinuity, zero otherwise, or negative errno.
+
+### Prototype
+```c
+int pw_ndarray_filter_get_clock(const struct pw_ndarray_filter *filter, struct spa_io_clock *clock);
+```
+"""
+function pw_ndarray_filter_get_clock(filter, clock)
+    @ccall libpipewire_ao.pw_ndarray_filter_get_clock(filter::Ptr{pw_ndarray_filter}, clock::Ptr{spa_io_clock})::Cint
+end
 
 """
     pw_ndarray_filter_new(config, filter)

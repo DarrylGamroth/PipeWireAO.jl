@@ -13,7 +13,7 @@ end
 
 """
     NdArrayFilterPort(name, direction, format;
-                      schema=nothing, parameter=false,
+                      schema=nothing, parameter=false, optional=false,
                       metadata=(), propagation=:produce)
 
 Declare one exact packed-ndarray port for a standalone [`NdArrayFilter`](@ref).
@@ -30,6 +30,8 @@ Required records must contain valid information on every admitted buffer.
 Set `parameter=true` for a sparse input Parameter Port. A Parameter Port must
 have input direction and a format without a repeated rate. Its buffers are
 prepared by `on_parameter` rather than passed to the repeated process callback.
+`optional=true` lets a clocked output run when its buffer is unavailable.
+Its callback buffer then has a declared payload size of zero.
 """
 struct NdArrayFilterPort{N}
     name::String
@@ -37,6 +39,7 @@ struct NdArrayFilterPort{N}
     format::NdArrayFormat{N}
     schema::Union{Nothing,String}
     parameter::Bool
+    optional::Bool
     metadata::Vector{LibPipeWire.spa_meta_requirement}
     propagation::UInt32
 end
@@ -47,6 +50,7 @@ function NdArrayFilterPort(
     format::NdArrayFormat{N};
     schema::Union{Nothing,AbstractString}=nothing,
     parameter::Bool=false,
+    optional::Bool=false,
     metadata=(),
     propagation::Symbol=:produce,
 ) where {N}
@@ -73,12 +77,15 @@ function NdArrayFilterPort(
         format.rate === nothing ||
             throw(ArgumentError("an ndarray Parameter Port cannot declare a repeated rate"))
     end
+    optional && direction != DIRECTION_OUTPUT &&
+        throw(ArgumentError("an optional ndarray port must be an output"))
     return NdArrayFilterPort{N}(
         port_name,
         direction,
         format,
         semantic_schema,
         parameter,
+        optional,
         requirements,
         propagation_value,
     )
@@ -237,7 +244,7 @@ abstract type AbstractCommandReceiver end
                   on_process, on_parameter=nothing, on_deactivate=nothing,
                   property_info=SPA.PropInfo[], on_get_properties=nothing,
                   on_properties=nothing, on_apply_properties=nothing, on_reset=nothing,
-                  independent_inputs=false, fifo_inputs=false, run_control=false,
+                  independent_inputs=false, fifo_inputs=false, driver_clock=false, run_control=false,
                   reset_control=false)
 
 Create an unconnected PipeWire node with exact packed-ndarray ports. The
@@ -260,6 +267,10 @@ callbacks are ordinary Julia callables:
   `on_properties` returns while prepared, serialized with `on_process`.
   Stopped requests remain staged until preparation. This callback requires
   native ndarray filter events version 4; older libraries reject construction.
+
+With `driver_clock=true`, PipeWire also invokes `on_process` on driver cycles
+with no input. This requires independent inputs. Use `driver_clock(filter)`
+inside the callback to read the driver clock.
 
 With `independent_inputs=true`, `on_process` runs when any frame-data input
 arrives. Every declared input remains present in the collection; call
@@ -311,6 +322,7 @@ mutable struct NdArrayFilter{Callbacks}
     name::String
     callbacks::Callbacks
     callback_error::Base.RefValue{Any}
+    const clock_snapshot::Base.RefValue{LibPipeWire.spa_io_clock}
     state_lock::ReentrantLock
     owner_thread::Int
     connected::Bool
@@ -547,6 +559,9 @@ function _native_ndarray_filter_ports(ports::Vector{NdArrayFilterPort})
             schema = schemas[index]
             flags = port.parameter ?
                 LibPipeWire.PW_NDARRAY_FILTER_PORT_FLAG_PARAMETER : UInt32(0)
+            if port.optional
+                flags |= LibPipeWire.PW_NDARRAY_FILTER_PORT_FLAG_OPTIONAL_OUTPUT
+            end
             native[index] = LibPipeWire.pw_ndarray_filter_port(
                 UInt32(sizeof(LibPipeWire.pw_ndarray_filter_port)),
                 flags,
@@ -585,6 +600,7 @@ function NdArrayFilter(
     on_reset=nothing,
     independent_inputs::Bool=false,
     fifo_inputs::Bool=false,
+    driver_clock::Bool=false,
     run_control::Bool=false,
     reset_control::Bool=false,
 )
@@ -633,6 +649,7 @@ function NdArrayFilter(
         node_name,
         callbacks,
         Ref{Any}(nothing),
+        Ref{LibPipeWire.spa_io_clock}(),
         ReentrantLock(),
         Threads.threadid(),
         false,
@@ -661,6 +678,7 @@ function NdArrayFilter(
                     run_control,
                     properties_enabled,
                     reset_control,
+                    driver_clock,
                 ),
                 pointer(storage.native),
                 pointer(events),
@@ -686,6 +704,7 @@ function _ndarray_filter_flags(
     run_control::Bool,
     properties::Bool,
     reset_control::Bool,
+    driver_clock::Bool=false,
 )
     return LibPipeWire.PW_NDARRAY_FILTER_FLAG_RT_PROCESS |
            (independent_inputs ?
@@ -697,8 +716,24 @@ function _ndarray_filter_flags(
            (properties ?
             LibPipeWire.PW_NDARRAY_FILTER_FLAG_OWNER_PROPERTIES : UInt32(0)) |
            (reset_control ?
-            LibPipeWire.PW_NDARRAY_FILTER_FLAG_OWNER_RESET_CONTROL : UInt32(0))
+            LibPipeWire.PW_NDARRAY_FILTER_FLAG_OWNER_RESET_CONTROL : UInt32(0)) |
+           (driver_clock ?
+            LibPipeWire.PW_NDARRAY_FILTER_FLAG_DRIVER_CLOCK : UInt32(0))
 end
+
+"""
+    driver_clock(filter::NdArrayFilter)
+
+Copy the native PipeWire driver clock and its discontinuity status in an
+ndarray process callback.
+"""
+function driver_clock(filter::NdArrayFilter)
+    clock = filter.clock_snapshot
+    result = LibPipeWire.pw_ndarray_filter_get_clock(_require_open(filter), clock)
+    _check_result(:pw_ndarray_filter_get_clock, result)
+    return (; clock=clock[], discontinuity=result == 1)
+end
+public driver_clock
 
 function _require_open(filter::NdArrayFilter)
     filter.handle == C_NULL &&
