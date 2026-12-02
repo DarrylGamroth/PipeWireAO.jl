@@ -889,7 +889,7 @@ function queue_ndarray!(
             UInt32(first(metadata)), UInt32(sizeof(eltype(record))),
             Ptr{Cvoid}(Base.unsafe_convert(Ptr{eltype(record)}, record)),
         ))
-        lock(port.filter.state_lock) do
+        Base.@lock port.filter.state_lock begin
             LibPipeWire.pw_filter_queue_ndarray(
                 _require_open(port), pointer(payload), UInt32(sizeof(payload)),
                 Int32(sizeof(T)), native_header, native_metadata, deadline_ns, handoff_ns,
