@@ -351,11 +351,19 @@ function _ndarray_filter_update_parameter(
     end
 end
 
-function _ndarray_filter_prepare(filter::NdArrayFilter)::Cint
+function _ndarray_filter_prepare(filter::T)::Cint where {T<:NdArrayFilter}
     try
         callback = filter.callbacks.on_prepare
         callback === nothing || callback(filter)
-        return Cint(0)
+        # Resolve Julia's C ABI converter on the data loop before its first frame.
+        # A null cookie enters the same C wrapper without invoking on_process.
+        return ccall(
+            _ndarray_filter_process_pointer(T),
+            Cint,
+            (Ptr{T}, Ptr{LibPipeWire.pw_ndarray_filter_buffer}, UInt32,
+                Ptr{LibPipeWire.pw_ndarray_filter_buffer}, UInt32),
+            C_NULL, C_NULL, UInt32(0), C_NULL, UInt32(0),
+        )
     catch error
         _record_ndarray_filter_callback_error(filter, error)
         return _NDARRAY_FILTER_CALLBACK_ERROR
@@ -478,19 +486,37 @@ function _ndarray_filter_reset(filter::NdArrayFilter)::Cint
     end
 end
 
-function _ndarray_filter_events(filter::T) where {T<:NdArrayFilter}
-    prepare = @cfunction(_ndarray_filter_prepare, Cint, (Ref{T},))
-    process = @cfunction(
+function _ndarray_filter_process(
+    cookie::Ptr{T},
+    inputs::Ptr{LibPipeWire.pw_ndarray_filter_buffer},
+    n_inputs::UInt32,
+    outputs::Ptr{LibPipeWire.pw_ndarray_filter_buffer},
+    n_outputs::UInt32,
+)::Cint where {T<:NdArrayFilter}
+    cookie == C_NULL && return Cint(0)
+    filter = unsafe_pointer_to_objref(cookie)
+    filter isa T || return _NDARRAY_FILTER_CALLBACK_ERROR
+    return _ndarray_filter_process(filter, inputs, n_inputs, outputs, n_outputs)
+end
+
+# Keep a single C wrapper per filter type for registration and preparation.
+@noinline function _ndarray_filter_process_pointer(::Type{T}) where {T<:NdArrayFilter}
+    return @cfunction(
         _ndarray_filter_process,
         Cint,
         (
-            Ref{T},
+            Ptr{T},
             Ptr{LibPipeWire.pw_ndarray_filter_buffer},
             UInt32,
             Ptr{LibPipeWire.pw_ndarray_filter_buffer},
             UInt32,
         ),
     )
+end
+
+function _ndarray_filter_events(filter::T) where {T<:NdArrayFilter}
+    prepare = @cfunction(_ndarray_filter_prepare, Cint, (Ref{T},))
+    process = _ndarray_filter_process_pointer(T)
     deactivate = @cfunction(_ndarray_filter_deactivate, Cint, (Ref{T},))
     update_parameter = @cfunction(
         _ndarray_filter_update_parameter,
