@@ -95,21 +95,21 @@ end
 
 function invoke_ndarray_filter_process(
     events,
-    filter::T,
+    filter::NdArrayFilter,
     inputs::AbstractVector{NativeNdArrayFilterBuffer},
     outputs::AbstractVector{NativeNdArrayFilterBuffer},
-) where {T<:NdArrayFilter}
-    return GC.@preserve inputs outputs ccall(
+)
+    return GC.@preserve filter inputs outputs ccall(
         events.process,
         Cint,
         (
-            Ref{T},
+            Ptr{Cvoid},
             Ptr{NativeNdArrayFilterBuffer},
             UInt32,
             Ptr{NativeNdArrayFilterBuffer},
             UInt32,
         ),
-        filter,
+        pointer_from_objref(filter),
         pointer(inputs),
         UInt32(length(inputs)),
         pointer(outputs),
@@ -120,6 +120,10 @@ end
 # A function barrier excludes boxing borrowed fixture owners at global test scope.
 ndarray_filter_process_allocations(events, filter, inputs, outputs) =
     @allocated invoke_ndarray_filter_process(events, filter, inputs, outputs)
+
+function ndarray_filter_process_sample(events, filter, inputs, outputs)
+    return @timed invoke_ndarray_filter_process(events, filter, inputs, outputs)
+end
 
 function invoke_ndarray_filter_deactivate(events, filter::T) where {T<:NdArrayFilter}
     return ccall(events.deactivate, Cint, (Ref{T},), filter)
@@ -659,7 +663,6 @@ end
     @test filter_state(filter) == PipeWireAO.NDARRAY_FILTER_STATE_UNCONNECTED
     @test last_error(filter) === nothing
     @test node_id(filter) === nothing
-    @test invoke_ndarray_filter_prepare(events, filter) == 0
 
     metadata = UInt32(1)
     input_data = collect(UInt8, 1:8)
@@ -680,7 +683,22 @@ end
         @test Base.IndexStyle(typeof(input_buffers)) == IndexLinear()
         @test capacity(input_buffers[1]) == length(input_data)
 
-        @test invoke_ndarray_filter_process(events, filter, input, output) == 0
+        @test precompile(
+            PipeWireAO._ndarray_filter_process,
+            (typeof(filter), Ptr{NativeNdArrayFilterBuffer}, UInt32,
+                Ptr{NativeNdArrayFilterBuffer}, UInt32),
+        )
+        @test precompile(
+            ndarray_filter_process_sample,
+            (typeof(events), typeof(filter), typeof(input), typeof(output)),
+        )
+        @test invoke_ndarray_filter_prepare(events, filter) == 0
+        @test process_count[] == 0
+        @test all(iszero, output_data)
+        first_process = ndarray_filter_process_sample(events, filter, input, output)
+        @test first_process.value == 0
+        @test first_process.compile_time == 0
+        @test first_process.bytes == 0
         @test output_data == input_data
         @test unsafe_load(pointer(output)).n_metas == 1
         @test buffer_header(NdArrayFilterBuffer{false}(Ptr{Cvoid}(pointer(output)))).sequence == 17
