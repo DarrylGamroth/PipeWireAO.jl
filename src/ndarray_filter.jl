@@ -330,8 +330,10 @@ function _record_ndarray_filter_callback_error(filter::NdArrayFilter, error)
     return nothing
 end
 
-function _ndarray_filter_update_parameter(
-    filter::NdArrayFilter,
+# Sparse Parameter preparation runs on the control worker. Dispatch to the
+# typed callback without inferring the data-plane callback and filter together.
+Base.@nospecializeinfer function _ndarray_filter_update_parameter(
+    @nospecialize(filter::NdArrayFilter),
     input_port::UInt32,
     parameter::Ptr{LibPipeWire.pw_ndarray_filter_buffer},
 )::Cint
@@ -463,8 +465,10 @@ function _ndarray_filter_get_props(
     end
 end
 
-function _ndarray_filter_set_props(
-    filter::NdArrayFilter,
+# Stage scalar property writes on the control side. The apply callback on
+# the data loop keeps its concrete filter and callback specialization.
+Base.@nospecializeinfer function _ndarray_filter_set_props(
+    @nospecialize(filter::NdArrayFilter),
     properties::Ptr{LibPipeWire.spa_pod},
 )::Cint
     try
