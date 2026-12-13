@@ -804,8 +804,11 @@ by a callback from deadlocking the waiting Julia owner.
 ## Regenerating the C bindings
 
 The checked-in `src/generated/LibPipeWire.jl` file is generated from the
-PipeWireAO client, extension, and SPA format headers shipped by
-`PipeWireAO_jll`.
+PipeWireAO client, extension, and SPA format headers from
+the native SDK. The checked-in completion functions require the major 4
+headers including [PipeWireAO #8](https://github.com/DarrylGamroth/PipeWireAO/pull/8).
+When the installed JLL predates those headers, set `PIPEWIREAO_INCLUDE_ROOT`
+as described below before regenerating.
 Do not edit it by hand. After changing the JLL or generator configuration,
 regenerate it with:
 

@@ -800,11 +800,9 @@ function enable_completion!(filter::NdArrayFilter, timeout_ns::Integer, margin_n
         _require_owner_thread(filter, "enable_completion!")
         filter.connected && throw(InvalidStateException("filter is connected", :connected))
         handle = _require_open(filter)
-        fd = @ccall LibPipeWire.libpipewire_ao.pw_ndarray_filter_enable_completion(
-            handle::Ptr{LibPipeWire.pw_ndarray_filter},
-            UInt64(timeout_ns)::UInt64,
-            UInt64(margin_ns)::UInt64,
-        )::Cint
+        fd = LibPipeWire.pw_ndarray_filter_enable_completion(
+            handle, UInt64(timeout_ns), UInt64(margin_ns),
+        )
         NdArrayCompletion(_check_result(:pw_ndarray_filter_enable_completion, fd))
     end
 end
@@ -818,9 +816,7 @@ loop reenters the callback with no inputs and fresh output loans. Zero outputs
 mean the result must be drained without publication.
 """
 function defer_completion!(filter::NdArrayFilter)
-    result = @ccall LibPipeWire.libpipewire_ao.pw_ndarray_filter_defer(
-        _require_open(filter)::Ptr{LibPipeWire.pw_ndarray_filter},
-    )::Cint
+    result = LibPipeWire.pw_ndarray_filter_defer(_require_open(filter))
     _check_result(:pw_ndarray_filter_defer, result)
     return nothing
 end
@@ -832,9 +828,7 @@ Claim all outputs once in the completion callback, immediately before accepting
 the staged state. On failure discard the result and leave every output unavailable.
 """
 function claim_publication!(filter::NdArrayFilter)
-    result = @ccall LibPipeWire.libpipewire_ao.pw_ndarray_filter_can_publish(
-        _require_open(filter)::Ptr{LibPipeWire.pw_ndarray_filter},
-    )::Cint
+    result = LibPipeWire.pw_ndarray_filter_can_publish(_require_open(filter))
     return result == 1
 end
 

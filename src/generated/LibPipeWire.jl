@@ -7745,6 +7745,72 @@ function pw_filter_get_data_loop(filter)
 end
 
 """
+    pw_filter_enable_completion(filter, timeout_ns, margin_ns, ready, data)
+
+Before connecting a single-input RT follower, obtain an owned nonblocking eventfd for a single outstanding result. Write one uint64\\_t after staging completes. The data loop calls ready once per signal. A false current flag requires draining without publication. The deadline starts at filter ingress. Expiry finishes the activation without releasing the worker's storage. Requires a non-polling data loop and a driver supporting publication windows. The configured margin must cover the remaining work after can\\_publish. A successful claim excludes driver reset until this activation finishes. An event-driven driver retries an overlapping trigger on its own loop. Driver stop cancels unclaimed results. An existing claim may finish. Keep callback data and the worker alive through disconnect. Reconnecting with work outstanding is unsupported.
+
+### Prototype
+```c
+int pw_filter_enable_completion(struct pw_filter *filter, uint64_t timeout_ns, uint64_t margin_ns, void (*ready)(void *, bool), void *data);
+```
+"""
+function pw_filter_enable_completion(filter, timeout_ns, margin_ns, ready, data)
+    @ccall libpipewire_ao.pw_filter_enable_completion(filter::Ptr{pw_filter}, timeout_ns::UInt64, margin_ns::UInt64, ready::Ptr{Cvoid}, data::Ptr{Cvoid})::Cint
+end
+
+"""
+    pw_filter_defer(filter)
+
+Data-loop only. Defer during process, check again immediately before commit.
+
+### Prototype
+```c
+int pw_filter_defer(struct pw_filter *filter);
+```
+"""
+function pw_filter_defer(filter)
+    @ccall libpipewire_ao.pw_filter_defer(filter::Ptr{pw_filter})::Cint
+end
+
+"""
+    pw_filter_cancel_defer(filter)
+
+Undo a reservation in the same process callback if no worker was submitted.
+
+### Prototype
+```c
+void pw_filter_cancel_defer(struct pw_filter *filter);
+```
+"""
+function pw_filter_cancel_defer(filter)
+    @ccall libpipewire_ao.pw_filter_cancel_defer(filter::Ptr{pw_filter})::Cvoid
+end
+
+"""
+    pw_filter_completion_pending(filter)
+
+### Prototype
+```c
+bool pw_filter_completion_pending(struct pw_filter *filter);
+```
+"""
+function pw_filter_completion_pending(filter)
+    @ccall libpipewire_ao.pw_filter_completion_pending(filter::Ptr{pw_filter})::Bool
+end
+
+"""
+    pw_filter_can_publish(filter)
+
+### Prototype
+```c
+bool pw_filter_can_publish(struct pw_filter *filter);
+```
+"""
+function pw_filter_can_publish(filter)
+    @ccall libpipewire_ao.pw_filter_can_publish(filter::Ptr{pw_filter})::Bool
+end
+
+"""
     pw_filter_dequeue_buffer(port_data)
 
 Get a buffer that can be filled for output ports or consumed for input ports. RT safe.
@@ -8078,6 +8144,44 @@ struct pw_loop *pw_ndarray_filter_get_loop(struct pw_ndarray_filter *filter);
 """
 function pw_ndarray_filter_get_loop(filter)
     @ccall libpipewire_ao.pw_ndarray_filter_get_loop(filter::Ptr{pw_ndarray_filter})::Ptr{pw_loop}
+end
+
+"""
+    pw_ndarray_filter_enable_completion(filter, timeout_ns, margin_ns)
+
+Enable one deferred result before connect. Returns a caller-owned eventfd. Stage inputs, withdraw all outputs, call defer and signal once when ready. The same data loop reenters process with zero inputs and fresh output views. Zero outputs indicate cancellation. Drain without publishing in that case. Cancellation can overlap control-thread deactivation or run after it. Synchronize shared owner state. Keep the owner and its descriptor alive until destruction and join the worker before closing the descriptor. Mark every output unavailable until can\\_publish grants the whole set. Call it once immediately before accepting a successful result.
+
+### Prototype
+```c
+int pw_ndarray_filter_enable_completion(struct pw_ndarray_filter *filter, uint64_t timeout_ns, uint64_t margin_ns);
+```
+"""
+function pw_ndarray_filter_enable_completion(filter, timeout_ns, margin_ns)
+    @ccall libpipewire_ao.pw_ndarray_filter_enable_completion(filter::Ptr{pw_ndarray_filter}, timeout_ns::UInt64, margin_ns::UInt64)::Cint
+end
+
+"""
+    pw_ndarray_filter_defer(filter)
+
+### Prototype
+```c
+int pw_ndarray_filter_defer(struct pw_ndarray_filter *filter);
+```
+"""
+function pw_ndarray_filter_defer(filter)
+    @ccall libpipewire_ao.pw_ndarray_filter_defer(filter::Ptr{pw_ndarray_filter})::Cint
+end
+
+"""
+    pw_ndarray_filter_can_publish(filter)
+
+### Prototype
+```c
+int pw_ndarray_filter_can_publish(struct pw_ndarray_filter *filter);
+```
+"""
+function pw_ndarray_filter_can_publish(filter)
+    @ccall libpipewire_ao.pw_ndarray_filter_can_publish(filter::Ptr{pw_ndarray_filter})::Cint
 end
 
 """
