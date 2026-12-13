@@ -1,5 +1,5 @@
 using PipeWireAO, Test
-include("private_core.jl")
+isdefined(@__MODULE__, :with_array_exchange_private_core) || include("private_core.jl")
 
 function publish_batch(stream,parameters)
     with_thread_loop_lock(main_loop(stream)) do _
