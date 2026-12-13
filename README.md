@@ -840,3 +840,16 @@ completed checks and platform boundaries.
 
 PipeWireAO.jl is available under the [MIT License](LICENSE). The generated
 bindings carry [upstream PipeWire and PipeWireAO notices](THIRD_PARTY_NOTICES.md).
+
+### Deferred ndarray completion
+
+On Linux, a single-input filter can opt into one asynchronous result with
+`enable_completion!(filter, timeout_ns, margin_ns)`. Use a matching
+PipeWireAO driver and filter with the deferred ndarray API. Older native
+libraries still support the ordinary synchronous path.
+
+Stage the input, mark all outputs unavailable and call `defer_completion!`
+before submitting work. Signal the returned callable after each completion.
+On the zero-input callback, discard if no outputs are available. Otherwise
+stage all outputs, call `claim_publication!` and commit only on success.
+Destroy the filter, join the worker and then close the signal.

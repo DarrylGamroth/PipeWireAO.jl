@@ -816,3 +816,51 @@ end
     @test sprint(showerror, filter.callback_error[]) == "contained callback error"
     close(filter)
 end
+
+@testset "deferred ndarray completion" begin
+    format = NdArrayFormat(NdArray.U8, (1,); layout=NdArray.COLUMN_MAJOR)
+    ports = (
+        NdArrayFilterPort("input", PipeWireAO.DIRECTION_INPUT, format),
+        NdArrayFilterPort("output", PipeWireAO.DIRECTION_OUTPUT, format),
+    )
+    filter = NdArrayFilter("test.ndarray.completion", ports; on_process=Returns(nothing))
+    try
+        @test_throws ArgumentError enable_completion!(filter, 0)
+        @test_throws ArgumentError enable_completion!(filter, 10, 10)
+        @test_throws ArgumentError enable_completion!(filter, 1, -1)
+        @test_throws ArgumentError enable_completion!(filter, typemax(UInt64))
+        lib = Libdl.dlopen(PipeWireAO.LibPipeWire.libpipewire_ao)
+        try
+            if Libdl.dlsym_e(lib, :pw_ndarray_filter_enable_completion) != C_NULL
+                signal = enable_completion!(filter, 500_000, 10_000)
+                try
+                    @test_throws PipeWireError defer_completion!(filter)
+                    @test !claim_publication!(filter)
+                    @test_throws PipeWireError enable_completion!(filter, 500_000)
+                finally
+                    close(signal)
+                end
+            end
+        finally
+            Libdl.dlclose(lib)
+        end
+    finally
+        close(filter)
+    end
+    @test_throws InvalidStateException enable_completion!(filter, 1)
+    if Sys.islinux()
+        fd = @ccall eventfd(UInt32(0)::Cuint, Cint(0x800)::Cint)::Cint
+        @test fd >= 0
+        signal = NdArrayCompletion(fd)
+        try
+            @test signal() === nothing
+            value = Ref(UInt64(0))
+            @test (@ccall eventfd_read(fd::Cint, value::Ref{UInt64})::Cint) == 0
+            @test value[] == 1
+        finally
+            close(signal)
+        end
+        @test close(signal) === nothing
+        @test_throws InvalidStateException signal()
+    end
+end
