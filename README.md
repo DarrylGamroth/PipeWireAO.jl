@@ -6,9 +6,8 @@
 Julia bindings for PipeWireAO, the adaptive-optics fork of the PipeWire client
 and buffer-negotiation infrastructure.
 
-PipeWireAO 0.9.6 requires Julia 1.13 or newer and `PipeWireAO_jll` 4.0.8+0
-or newer within native major 4. The regenerated bindings include
-`pw_thread_loop_set_thread_utils`, which the 4.0.8 SDK exports.
+PipeWireAO 0.9.10 requires Julia 1.13 or newer and `PipeWireAO_jll` 4.0.13+0
+or newer within native major 4. The SDK includes deferred ndarray completion.
 Both the JLL and loaded native library are checked during import.
 
 The package is being built in layers:
@@ -611,7 +610,7 @@ contract. Julia callbacks make no hard real-time execution claim.
 PipeWireAO 0.6.13 publishes the prepared source/sink exchange API. The private
 daemon integration test runs separately with
 `julia --project --threads=2,1 test/ndarray_exchange_private_core.jl`.
-Source validation requires native 4.0.8 or newer within major 4.
+Source validation requires native 4.0.13 or newer within major 4.
 `PIPEWIREAO_EXCHANGE_TEST_PREFIX` can select a native installation containing
 `bin/pipewire-ao`; the default is the active JLL artifact. The fixture uses an
 isolated runtime directory and daemon socket.
@@ -801,14 +800,23 @@ PipeWireAO 0.6.12 also permits GC while acquiring a ThreadLoop's native mutex
 and waiting for its callback thread to stop. This prevents collection requested
 by a callback from deadlocking the waiting Julia owner.
 
+## Deferred ndarray completion
+
+On Linux, a single-input filter can opt into one asynchronous result with
+`enable_completion!(filter, timeout_ns, margin_ns)`. Use a matching
+PipeWireAO driver and filter with the deferred ndarray API.
+
+Stage the input, mark all outputs unavailable and call `defer_completion!`
+before submitting work. Signal the returned callable after each completion.
+On the zero-input callback, discard if no outputs are available. Otherwise
+stage all outputs, call `claim_publication!` and commit only on success.
+Destroy the filter, join the worker and then close the signal.
+
 ## Regenerating the C bindings
 
 The checked-in `src/generated/LibPipeWire.jl` file is generated from the
 PipeWireAO client, extension, and SPA format headers from
-the native SDK. The checked-in completion functions require the major 4
-headers including [PipeWireAO #8](https://github.com/DarrylGamroth/PipeWireAO/pull/8).
-When the installed JLL predates those headers, set `PIPEWIREAO_INCLUDE_ROOT`
-as described below before regenerating.
+the native SDK. Use the headers from the same SDK as the runtime library.
 Do not edit it by hand. After changing the JLL or generator configuration,
 regenerate it with:
 
@@ -818,7 +826,7 @@ julia --project=gen gen/generator.jl
 ```
 
 Set `PIPEWIREAO_INCLUDE_ROOT` to the `include` directory of a local native
-installation to generate from that installation. Use native 4.0.8 headers
+installation to generate from that installation. Use native 4.0.13 headers
 or newer within major 4.
 
 The generator environment is separate from the runtime package, so Clang.jl
@@ -843,16 +851,3 @@ completed checks and platform boundaries.
 
 PipeWireAO.jl is available under the [MIT License](LICENSE). The generated
 bindings carry [upstream PipeWire and PipeWireAO notices](THIRD_PARTY_NOTICES.md).
-
-### Deferred ndarray completion
-
-On Linux, a single-input filter can opt into one asynchronous result with
-`enable_completion!(filter, timeout_ns, margin_ns)`. Use a matching
-PipeWireAO driver and filter with the deferred ndarray API. Older native
-libraries still support the ordinary synchronous path.
-
-Stage the input, mark all outputs unavailable and call `defer_completion!`
-before submitting work. Signal the returned callable after each completion.
-On the zero-input callback, discard if no outputs are available. Otherwise
-stage all outputs, call `claim_publication!` and commit only on success.
-Destroy the filter, join the worker and then close the signal.

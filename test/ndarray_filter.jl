@@ -829,20 +829,13 @@ end
         @test_throws ArgumentError enable_completion!(filter, 10, 10)
         @test_throws ArgumentError enable_completion!(filter, 1, -1)
         @test_throws ArgumentError enable_completion!(filter, typemax(UInt64))
-        lib = Libdl.dlopen(PipeWireAO.LibPipeWire.libpipewire_ao)
+        signal = enable_completion!(filter, 500_000, 10_000)
         try
-            if Libdl.dlsym_e(lib, :pw_ndarray_filter_enable_completion) != C_NULL
-                signal = enable_completion!(filter, 500_000, 10_000)
-                try
-                    @test_throws PipeWireError defer_completion!(filter)
-                    @test !claim_publication!(filter)
-                    @test_throws PipeWireError enable_completion!(filter, 500_000)
-                finally
-                    close(signal)
-                end
-            end
+            @test_throws PipeWireError defer_completion!(filter)
+            @test !claim_publication!(filter)
+            @test_throws PipeWireError enable_completion!(filter, 500_000)
         finally
-            Libdl.dlclose(lib)
+            close(signal)
         end
     finally
         close(filter)

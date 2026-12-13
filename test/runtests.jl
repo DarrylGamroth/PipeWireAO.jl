@@ -356,7 +356,7 @@ end
 end
 
 @testset "PipeWire" begin
-    @test library_version() >= v"4.0.8"
+    @test library_version() >= v"4.0.13"
 
     loop = MainLoop()
     @test isopen(loop)
