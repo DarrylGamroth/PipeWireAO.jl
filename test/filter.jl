@@ -180,6 +180,9 @@ end
     @test io_event[].area == Base.unsafe_convert(Ptr{Cvoid}, area)
     @test io_event[].size == sizeof(UInt32)
 
+    # Port setup can deliver Tag notifications before the synthetic event.
+    @test all(event -> event[2] == SPA.PARAM_TAG, param_changes)
+    empty!(param_changes)
     param = audio_format()
     GC.@preserve filter input param PipeWireAO._filter_param_changed(
         filter,
