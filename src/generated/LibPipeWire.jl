@@ -7476,16 +7476,110 @@ const PW_FILTER_FLAG_OUTPUT_RETURN_RETRY = 64 % UInt32
 """
     pw_filter_port_flags
 
-| Enumerator                                  | Note                                                                                                          |
-| :------------------------------------------ | :------------------------------------------------------------------------------------------------------------ |
-| PW\\_FILTER\\_PORT\\_FLAG\\_NONE            | no flags                                                                                                      |
-| PW\\_FILTER\\_PORT\\_FLAG\\_MAP\\_BUFFERS   | mmap the buffers except DmaBuf that is not explicitly marked as mappable.                                     |
-| PW\\_FILTER\\_PORT\\_FLAG\\_ALLOC\\_BUFFERS | the application will allocate buffer memory. In the add\\_buffer event, the data of the buffer should be set  |
+| Enumerator                                   | Note                                                                                                          |
+| :------------------------------------------- | :------------------------------------------------------------------------------------------------------------ |
+| PW\\_FILTER\\_PORT\\_FLAG\\_NONE             | no flags                                                                                                      |
+| PW\\_FILTER\\_PORT\\_FLAG\\_MAP\\_BUFFERS    | mmap the buffers except DmaBuf that is not explicitly marked as mappable.                                     |
+| PW\\_FILTER\\_PORT\\_FLAG\\_ALLOC\\_BUFFERS  | the application will allocate buffer memory. In the add\\_buffer event, the data of the buffer should be set  |
+| PW\\_FILTER\\_PORT\\_FLAG\\_AUTOCONNECT      | try to automatically connect this stream                                                                      |
+| PW\\_FILTER\\_PORT\\_FLAG\\_DONT\\_REMIX     | don't remix channels                                                                                          |
+| PW\\_FILTER\\_PORT\\_FLAG\\_DONT\\_RECONNECT | don't reconnect this stream                                                                                   |
+| PW\\_FILTER\\_PORT\\_FLAG\\_MONITOR          | monitoring the signal                                                                                         |
+| PW\\_FILTER\\_PORT\\_FLAG\\_CAPTURE\\_SINK   | try to capture sink outpurtr                                                                                  |
+| PW\\_FILTER\\_PORT\\_FLAG\\_EXCLUSIVE        | try to get exclusive access to resources                                                                      |
 """
 const pw_filter_port_flags = UInt32
 const PW_FILTER_PORT_FLAG_NONE = 0 % UInt32
 const PW_FILTER_PORT_FLAG_MAP_BUFFERS = 1 % UInt32
 const PW_FILTER_PORT_FLAG_ALLOC_BUFFERS = 2 % UInt32
+const PW_FILTER_PORT_FLAG_AUTOCONNECT = 4 % UInt32
+const PW_FILTER_PORT_FLAG_DONT_REMIX = 8 % UInt32
+const PW_FILTER_PORT_FLAG_DONT_RECONNECT = 16 % UInt32
+const PW_FILTER_PORT_FLAG_MONITOR = 32 % UInt32
+const PW_FILTER_PORT_FLAG_CAPTURE_SINK = 64 % UInt32
+const PW_FILTER_PORT_FLAG_EXCLUSIVE = 128 % UInt32
+
+"""
+    pw_filter_port_info
+
+A port time info structure.
+
+Use [`pw_filter_get_port_info`](@ref)() to get an updated time snapshot of the stream. The time snapshot can give information about the time in the driver of the graph, the delay to the edge of the graph and the internal queuing in the stream. This function should only be called in the STREAMING state and will return an error when called in any other state.
+
+[`pw_time`](@ref).ticks gives a monotonic increasing counter of the time in the graph driver. I can be used to generate a timeline to schedule samples as well as detect discontinuities in the timeline caused by xruns.
+
+[`pw_time`](@ref).delay is expressed as [`pw_time`](@ref).rate, the time domain of the graph. This value, and [`pw_time`](@ref).ticks, were captured at [`pw_time`](@ref).now and can be extrapolated to the current time like this:
+
+```c++
+{.c}
+    uint64_t now = pw_stream_get_nsec(stream);
+    int64_t diff = now - pw_time.now;
+    int64_t elapsed = (pw_time.rate.denom * diff) / (pw_time.rate.num * SPA_NSEC_PER_SEC);
+```
+
+[`pw_time`](@ref).delay contains the total delay that a signal will travel through the graph. This includes the delay caused by filters in the graph as well as delays caused by the hardware and extra delay offsets added to this. The delay is usually quite stable and should only change when the topology, quantum or samplerate of the graph changes.
+
+The (positive) delay requires the application to send the stream early relative to other synchronized streams in order to arrive at the edge of the graph in time. This is usually done by delaying the other streams with the given delay.
+
+A delay offset is sometimes added (by the user) to improve synchronization of the streams when the reported latency is incorrect in some way. This means that with a large enough negative offset, the delay can become negative as well. A negative delay in this context means that the user would like this stream to be delayed with the (positive) delay amount in order to synchronize it with other streams. Streams are in general not expected to be able to delay themselves and it is acceptable to clamp negative delays to 0.
+
+[`pw_time`](@ref).queued is the sum of all the [`pw_buffer`](@ref).size fields of the buffers that are currently queued in the stream but not yet processed. The application can choose the units of this value, for example, time, samples, frames or bytes (below expressed as app.rate).
+
+The total delay of data in a stream is the sum of the queued data (not yet processed data) and the delay to the edge of the graph, usually a playback or capture device.
+
+For an audio playback stream, if you were to queue a buffer, the total delay in milliseconds for the first sample in the newly queued buffer to be played by the hardware can be calculated as:
+
+```c++
+{.unparsed}
+  ((pw_time.queued * 1000 / app.rate) +
+     ((pw_time.delay - elapsed) * 1000 * pw_time.rate.num / pw_time.rate.denom)
+```
+
+The current extrapolated time (in ms) in the source or sink can be calculated as:
+
+```c++
+{.unparsed}
+  (pw_time.ticks + elapsed) * 1000 * pw_time.rate.num / pw_time.rate.denom
+```
+
+Below is an overview of the different timing values:
+
+```c++
+{.unparsed}
+           stream time domain           graph time domain
+         /-----------------------\\/-----------------------------\\
+
+ queue     +-+ +-+  +-----------+                 +--------+
+ ---->     | | | |->| converter | ->   graph  ->  | kernel | -> speaker
+ <----     +-+ +-+  +-----------+                 +--------+
+ dequeue   buffers                \\-------------------/\\--------/
+                                     graph              internal
+                                    latency             latency
+         \\--------/\\--------------------------------------------/
+           queued                 delay
+```
+
+| Field            | Note                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| :--------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| now              | the time in nanoseconds. This is the time when this time report was updated. It is usually updated every graph cycle. You can use [`pw_filter_get_nsec`](@ref)() to calculate the elapsed time between this report and the current time and calculate updated ticks and delay values.                                                                                                                                                                                                                                                                |
+| rate             | the rate of *ticks* and delay. This is usually expressed in 1/<samplerate>.                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| ticks            | the ticks at *now*. This is the current time that the remote end is reading/writing. This is monotonicaly increasing.                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| delay            | delay to device. This is the time it will take for the next output sample of the stream to be presented by the playback device or the time a sample traveled from the capture device. This delay includes the delay introduced by all filters on the path between the stream and the device and extra delay offsets. The delay is normally constant in a graph and can change when the topology of the graph or the quantum changes. This delay does not include the delay caused by queued buffers. The total delay can be negative, see pw_time .  |
+| queued           | data queued in the stream, this is the sum of the size fields in the [`pw_buffer`](@ref) that are currently queued                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| queued\\_buffers | the number of buffers that are queued                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| avail\\_buffers  | the number of buffers that can be dequeued                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| size             | for audio/raw playback streams, this contains the number of samples requested by the resampler for the current quantum. for audio/raw capture streams this will be the number of samples available for the current quantum.                                                                                                                                                                                                                                                                                                                          |
+"""
+struct pw_filter_port_info
+    now::Int64
+    rate::spa_fraction
+    ticks::UInt64
+    delay::Int64
+    queued::UInt64
+    queued_buffers::UInt32
+    avail_buffers::UInt32
+    size::UInt64
+end
 
 """
     pw_filter_new(core, name, props)
@@ -7705,7 +7799,7 @@ end
 """
     pw_filter_get_time(filter, time)
 
-Query the time on the filter, deprecated, use the [`spa_io_position`](@ref) in the process() method for timing information. RT safe.
+Query the time on the filter, deprecated, use the [`spa_io_position`](@ref) in the process() method for timing information or [`pw_filter_get_port_info`](@ref) with a NULL port\\_data. RT safe.
 
 ### Prototype
 ```c
@@ -7714,6 +7808,18 @@ SPA_DEPRECATED int pw_filter_get_time(struct pw_filter *filter, struct pw_time *
 """
 function pw_filter_get_time(filter, time)
     @ccall libpipewire_ao.pw_filter_get_time(filter::Ptr{pw_filter}, time::Ptr{pw_time})::Cint
+end
+
+"""
+    pw_filter_get_port_info(filter, port_data, info, info_size)
+
+### Prototype
+```c
+int pw_filter_get_port_info(struct pw_filter *filter, void *port_data, struct pw_filter_port_info *info, size_t info_size);
+```
+"""
+function pw_filter_get_port_info(filter, port_data, info, info_size)
+    @ccall libpipewire_ao.pw_filter_get_port_info(filter::Ptr{pw_filter}, port_data::Ptr{Cvoid}, info::Ptr{pw_filter_port_info}, info_size::Csize_t)::Cint
 end
 
 """
@@ -7742,6 +7848,72 @@ struct pw_loop *pw_filter_get_data_loop(struct pw_filter *filter);
 """
 function pw_filter_get_data_loop(filter)
     @ccall libpipewire_ao.pw_filter_get_data_loop(filter::Ptr{pw_filter})::Ptr{pw_loop}
+end
+
+"""
+    pw_filter_enable_completion(filter, timeout_ns, margin_ns, ready, data)
+
+Before connecting a single-input RT follower, obtain an owned nonblocking eventfd for a single outstanding result. Write one uint64\\_t after staging completes. The data loop calls ready once per signal. A false current flag requires draining without publication. The deadline starts at filter ingress. Expiry finishes the activation without releasing the worker's storage. Requires a non-polling data loop and a driver supporting publication windows. The configured margin must cover the remaining work after can\\_publish. A successful claim excludes driver reset until this activation finishes. An event-driven driver retries an overlapping trigger on its own loop. Driver stop cancels unclaimed results. An existing claim may finish. Keep callback data and the worker alive through disconnect. Reconnecting with work outstanding is unsupported.
+
+### Prototype
+```c
+int pw_filter_enable_completion(struct pw_filter *filter, uint64_t timeout_ns, uint64_t margin_ns, void (*ready)(void *, bool), void *data);
+```
+"""
+function pw_filter_enable_completion(filter, timeout_ns, margin_ns, ready, data)
+    @ccall libpipewire_ao.pw_filter_enable_completion(filter::Ptr{pw_filter}, timeout_ns::UInt64, margin_ns::UInt64, ready::Ptr{Cvoid}, data::Ptr{Cvoid})::Cint
+end
+
+"""
+    pw_filter_defer(filter)
+
+Data-loop only. Defer during process, check again immediately before commit.
+
+### Prototype
+```c
+int pw_filter_defer(struct pw_filter *filter);
+```
+"""
+function pw_filter_defer(filter)
+    @ccall libpipewire_ao.pw_filter_defer(filter::Ptr{pw_filter})::Cint
+end
+
+"""
+    pw_filter_cancel_defer(filter)
+
+Undo a reservation in the same process callback if no worker was submitted.
+
+### Prototype
+```c
+void pw_filter_cancel_defer(struct pw_filter *filter);
+```
+"""
+function pw_filter_cancel_defer(filter)
+    @ccall libpipewire_ao.pw_filter_cancel_defer(filter::Ptr{pw_filter})::Cvoid
+end
+
+"""
+    pw_filter_completion_pending(filter)
+
+### Prototype
+```c
+bool pw_filter_completion_pending(struct pw_filter *filter);
+```
+"""
+function pw_filter_completion_pending(filter)
+    @ccall libpipewire_ao.pw_filter_completion_pending(filter::Ptr{pw_filter})::Bool
+end
+
+"""
+    pw_filter_can_publish(filter)
+
+### Prototype
+```c
+bool pw_filter_can_publish(struct pw_filter *filter);
+```
+"""
+function pw_filter_can_publish(filter)
+    @ccall libpipewire_ao.pw_filter_can_publish(filter::Ptr{pw_filter})::Bool
 end
 
 """
@@ -8078,6 +8250,44 @@ struct pw_loop *pw_ndarray_filter_get_loop(struct pw_ndarray_filter *filter);
 """
 function pw_ndarray_filter_get_loop(filter)
     @ccall libpipewire_ao.pw_ndarray_filter_get_loop(filter::Ptr{pw_ndarray_filter})::Ptr{pw_loop}
+end
+
+"""
+    pw_ndarray_filter_enable_completion(filter, timeout_ns, margin_ns)
+
+Enable one deferred result before connect. Returns a caller-owned eventfd. Stage inputs, withdraw all outputs, call defer and signal once when ready. The same data loop reenters process with zero inputs and fresh output views. Zero outputs indicate cancellation. Drain without publishing in that case. Cancellation can overlap control-thread deactivation or run after it. Synchronize shared owner state. Keep the owner and its descriptor alive until destruction and join the worker before closing the descriptor. Mark every output unavailable until can\\_publish grants the whole set. Call it once immediately before accepting a successful result.
+
+### Prototype
+```c
+int pw_ndarray_filter_enable_completion(struct pw_ndarray_filter *filter, uint64_t timeout_ns, uint64_t margin_ns);
+```
+"""
+function pw_ndarray_filter_enable_completion(filter, timeout_ns, margin_ns)
+    @ccall libpipewire_ao.pw_ndarray_filter_enable_completion(filter::Ptr{pw_ndarray_filter}, timeout_ns::UInt64, margin_ns::UInt64)::Cint
+end
+
+"""
+    pw_ndarray_filter_defer(filter)
+
+### Prototype
+```c
+int pw_ndarray_filter_defer(struct pw_ndarray_filter *filter);
+```
+"""
+function pw_ndarray_filter_defer(filter)
+    @ccall libpipewire_ao.pw_ndarray_filter_defer(filter::Ptr{pw_ndarray_filter})::Cint
+end
+
+"""
+    pw_ndarray_filter_can_publish(filter)
+
+### Prototype
+```c
+int pw_ndarray_filter_can_publish(struct pw_ndarray_filter *filter);
+```
+"""
+function pw_ndarray_filter_can_publish(filter)
+    @ccall libpipewire_ao.pw_ndarray_filter_can_publish(filter::Ptr{pw_ndarray_filter})::Cint
 end
 
 """

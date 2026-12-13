@@ -804,8 +804,11 @@ by a callback from deadlocking the waiting Julia owner.
 ## Regenerating the C bindings
 
 The checked-in `src/generated/LibPipeWire.jl` file is generated from the
-PipeWireAO client, extension, and SPA format headers shipped by
-`PipeWireAO_jll`.
+PipeWireAO client, extension, and SPA format headers from
+the native SDK. The checked-in completion functions require the major 4
+headers including [PipeWireAO #8](https://github.com/DarrylGamroth/PipeWireAO/pull/8).
+When the installed JLL predates those headers, set `PIPEWIREAO_INCLUDE_ROOT`
+as described below before regenerating.
 Do not edit it by hand. After changing the JLL or generator configuration,
 regenerate it with:
 
@@ -840,3 +843,16 @@ completed checks and platform boundaries.
 
 PipeWireAO.jl is available under the [MIT License](LICENSE). The generated
 bindings carry [upstream PipeWire and PipeWireAO notices](THIRD_PARTY_NOTICES.md).
+
+### Deferred ndarray completion
+
+On Linux, a single-input filter can opt into one asynchronous result with
+`enable_completion!(filter, timeout_ns, margin_ns)`. Use a matching
+PipeWireAO driver and filter with the deferred ndarray API. Older native
+libraries still support the ordinary synchronous path.
+
+Stage the input, mark all outputs unavailable and call `defer_completion!`
+before submitting work. Signal the returned callable after each completion.
+On the zero-input callback, discard if no outputs are available. Otherwise
+stage all outputs, call `claim_publication!` and commit only on success.
+Destroy the filter, join the worker and then close the signal.

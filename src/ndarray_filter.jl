@@ -758,6 +758,81 @@ end
 filter_name(filter::NdArrayFilter) = filter.name
 
 """
+    NdArrayCompletion
+
+Callable, nonblocking readiness signal returned by [`enable_completion!`](@ref).
+Call it once after each deferred result, including faults and expired frames.
+Join the worker before closing the signal. Only one owner may close it.
+"""
+mutable struct NdArrayCompletion
+    fd::Cint
+end
+
+function (signal::NdArrayCompletion)()
+    signal.fd >= 0 || throw(InvalidStateException("completion signal is closed", :closed))
+    while (@ccall eventfd_write(signal.fd::Cint, UInt64(1)::UInt64)::Cint) < 0
+        code = Base.Libc.errno()
+        code == Base.Libc.EINTR || throw(SystemError("eventfd_write", code))
+    end
+    return nothing
+end
+
+function Base.close(signal::NdArrayCompletion)
+    fd = signal.fd
+    signal.fd = Cint(-1)
+    fd < 0 || @ccall close(fd::Cint)::Cint
+    return nothing
+end
+
+"""
+    enable_completion!(filter::NdArrayFilter, timeout_ns, margin_ns=0) -> NdArrayCompletion
+
+Enable one outstanding result before connecting a Linux single-input filter.
+Both the native filter and event-driven driver must support deferred completion.
+Measure the timeout from filter ingress and reserve a publication margin in
+nanoseconds. Keep the signal alive through filter destruction and worker shutdown.
+"""
+function enable_completion!(filter::NdArrayFilter, timeout_ns::Integer, margin_ns::Integer=0)
+    Sys.islinux() || throw(ArgumentError("deferred completion requires Linux"))
+    0 <= margin_ns < timeout_ns <= typemax(Int64) ||
+        throw(ArgumentError("require 0 ≤ margin_ns < timeout_ns ≤ typemax(Int64)"))
+    return lock(filter.state_lock) do
+        _require_owner_thread(filter, "enable_completion!")
+        filter.connected && throw(InvalidStateException("filter is connected", :connected))
+        handle = _require_open(filter)
+        fd = LibPipeWire.pw_ndarray_filter_enable_completion(
+            handle, UInt64(timeout_ns), UInt64(margin_ns),
+        )
+        NdArrayCompletion(_check_result(:pw_ndarray_filter_enable_completion, fd))
+    end
+end
+
+"""
+    defer_completion!(filter::NdArrayFilter)
+
+Reserve the current process callback before releasing its staged input to a
+worker. Keep all outputs unavailable. Signal once even on cancellation. The data
+loop reenters the callback with no inputs and fresh output loans. Zero outputs
+mean the result must be drained without publication.
+"""
+function defer_completion!(filter::NdArrayFilter)
+    result = LibPipeWire.pw_ndarray_filter_defer(_require_open(filter))
+    _check_result(:pw_ndarray_filter_defer, result)
+    return nothing
+end
+
+"""
+    claim_publication!(filter::NdArrayFilter) -> Bool
+
+Claim all outputs once in the completion callback, immediately before accepting
+the staged state. On failure discard the result and leave every output unavailable.
+"""
+function claim_publication!(filter::NdArrayFilter)
+    result = LibPipeWire.pw_ndarray_filter_can_publish(_require_open(filter))
+    return result == 1
+end
+
+"""
     connect!(filter::NdArrayFilter)
 
 Connect an ndarray filter to its configured PipeWire remote.
@@ -885,6 +960,9 @@ function Base.close(filter::NdArrayFilter)
         handle
     end
     handle == C_NULL && return nothing
-    LibPipeWire.pw_ndarray_filter_destroy(handle)
+    # Destroy waits for data-loop callbacks that can enter Julia and trigger GC.
+    GC.@preserve filter @ccall gc_safe=true LibPipeWire.libpipewire_ao.pw_ndarray_filter_destroy(
+        handle::Ptr{LibPipeWire.pw_ndarray_filter},
+    )::Cvoid
     return nothing
 end
