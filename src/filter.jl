@@ -865,6 +865,45 @@ function queue_buffer!(buffer::FilterBuffer, port::FilterPort)
 end
 
 """
+    queue_ndarray!(port, payload, header, deadline_ns, handoff_ns; metadata=nothing)
+
+Queue a packed vector in the port's negotiated representation. An optional
+metadata pair supplies the native type ID and a `Ref` to the packed record.
+Write the monotonic handoff time through `handoff_ns` and return `:queued`,
+`:expired`, or `:no_buffer`. A successful queue is a sender-side event.
+"""
+function queue_ndarray!(
+    port::FilterPort, payload::Vector{T}, header::BufferHeader,
+    deadline_ns::UInt64, handoff_ns::Ref{UInt64}; metadata=nothing,
+) where {T}
+    isbitstype(T) || throw(ArgumentError("packed ndarray elements must be bitstypes"))
+    port.direction == DIRECTION_OUTPUT || throw(ArgumentError("an ndarray requires an output port"))
+    native_header = Ref(LibPipeWire.spa_meta_header(
+        header.flags, header.offset, header.pts, header.dts_offset, header.sequence,
+    ))
+    record = metadata === nothing ? nothing : last(metadata)
+    record === nothing || (record isa Ref && isbitstype(eltype(record))) ||
+        throw(ArgumentError("packed ndarray metadata must reference an isbits value"))
+    result = GC.@preserve payload record begin
+        native_metadata = metadata === nothing ? C_NULL : Ref(LibPipeWire.spa_meta(
+            UInt32(first(metadata)), UInt32(sizeof(eltype(record))),
+            Ptr{Cvoid}(Base.unsafe_convert(Ptr{eltype(record)}, record)),
+        ))
+        Base.@lock port.filter.state_lock begin
+            LibPipeWire.pw_filter_queue_ndarray(
+                _require_open(port), pointer(payload), UInt32(sizeof(payload)),
+                Int32(sizeof(T)), native_header, native_metadata, deadline_ns, handoff_ns,
+            )
+        end
+    end
+    result == -Base.Libc.EAGAIN && return :no_buffer
+    result == -Base.Libc.ETIME && return :expired
+    _check_result(:pw_filter_queue_ndarray, result)
+    return :queued
+end
+public queue_ndarray!
+
+"""
     dsp_buffer(port, T, n_samples) -> Ptr{T}
 
 Return the port's DSP buffer pointer, or `C_NULL` when unavailable. The caller
