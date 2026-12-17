@@ -71,7 +71,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y meson ninja-build gettext
-          python3 -m pip install --target "$RUNNER_TEMP/headers" --only-binary=:all: --no-deps --require-hashes -r - <<'REQUIREMENTS'
+          python3 -m pip install --target "$RUNNER_TEMP/headers" --only-binary=:all: --no-deps --require-hashes -r /dev/stdin <<'REQUIREMENTS'
           nvidia-cuda-runtime==13.5.76 --hash=sha256:9b23c3a1cfd00e47ab730c5f74c5ae75521feb803bf4e65b7870e8b6bbff5f13
           nvidia-cuda-crt==13.5.79 --hash=sha256:3f0bb34086652b99925eba59087b095fd10d5f9569c25bcb73e666ba4ebebb94
           REQUIREMENTS
