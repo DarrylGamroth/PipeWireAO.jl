@@ -851,3 +851,20 @@ completed checks and platform boundaries.
 
 PipeWireAO.jl is available under the [MIT License](LICENSE). The generated
 bindings carry [upstream PipeWire and PipeWireAO notices](THIRD_PARTY_NOTICES.md).
+
+## GPUDirect RDMA buffer loans
+
+Use a native PipeWireAO build with the optional `pipewire/rdma.h` API and
+GPUDirect support. The released 4.0.13 library predates these symbols.
+Create `RDMAPool(capacities)` in the owning CUDA primary context on a dedicated
+coordinator. Pass owned duplicates from `export_dmabuf(pool, i)` to the peer
+using one-based Julia indices. After peer completion, `with_rdma_frame`
+borrows FD-only FilterBuffers and calls the device executor with two tuples
+of addresses. Returning false or throwing discards publication. Synchronous
+finish can block on all work in the primary context. Only notify the peer
+after accepted completion. On finish failure, quarantine every loan.
+
+Stop the peer and release registrations and duplicate FDs before calling
+`close(pool)`. Dropping a pool cannot establish peer quiescence and does
+not free device memory. The stand-in test in `test/rdma.jl` requires a local
+CPU-only provider selected through the JLL library preference.

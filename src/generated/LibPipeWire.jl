@@ -8406,6 +8406,90 @@ function pw_ndarray_filter_destroy(filter)
     @ccall libpipewire_ao.pw_ndarray_filter_destroy(filter::Ptr{pw_ndarray_filter})::Cvoid
 end
 
+mutable struct pw_rdma_pool end
+
+"""
+    pw_rdma_port
+
+One negotiated FD-only linear payload. Inputs precede outputs. The address is a device address valid only between successful begin and finish.
+"""
+struct pw_rdma_port
+    buffer::Ptr{spa_buffer}
+    bytes::UInt32
+    alignment::UInt32
+    address::UInt64
+end
+
+"""
+    pw_rdma_pool_new(capacities, count, result)
+
+Create device allocations in the current primary context. All calls are serialized by one owner. Returns negative errno on failure, including -ENOTSUP when built without GPUDirect. No allocation on the frame path.
+
+### Prototype
+```c
+int pw_rdma_pool_new(const uint32_t *capacities, uint32_t count, struct pw_rdma_pool **result);
+```
+"""
+function pw_rdma_pool_new(capacities, count, result)
+    @ccall libpipewire_ao.pw_rdma_pool_new(capacities::Ptr{UInt32}, count::UInt32, result::Ptr{Ptr{pw_rdma_pool}})::Cint
+end
+
+"""
+    pw_rdma_pool_export(pool, index)
+
+Return an owned CLOEXEC duplicate for registration with the peer.
+
+### Prototype
+```c
+int pw_rdma_pool_export(struct pw_rdma_pool *pool, uint32_t index);
+```
+"""
+function pw_rdma_pool_export(pool, index)
+    @ccall libpipewire_ao.pw_rdma_pool_export(pool::Ptr{pw_rdma_pool}, index::UInt32)::Cint
+end
+
+"""
+    pw_rdma_begin(pool, ports, n_inputs, n_outputs, peer_complete)
+
+On a dedicated coordinator after observing peer completion, validate all borrowed DMA-BUFs, order peer writes and lend addresses. The caller holds exclusive buffer loans until finish and enforces negotiated formats.
+
+### Prototype
+```c
+int pw_rdma_begin(struct pw_rdma_pool *pool, struct pw_rdma_port *ports, uint32_t n_inputs, uint32_t n_outputs, bool peer_complete);
+```
+"""
+function pw_rdma_begin(pool, ports, n_inputs, n_outputs, peer_complete)
+    @ccall libpipewire_ao.pw_rdma_begin(pool::Ptr{pw_rdma_pool}, ports::Ptr{pw_rdma_port}, n_inputs::UInt32, n_outputs::UInt32, peer_complete::Bool)::Cint
+end
+
+"""
+    pw_rdma_finish(pool, publish)
+
+Wait for local work before committing all output chunk sizes or discarding the frame. On error quarantine all loans and stop the peer before teardown.
+
+### Prototype
+```c
+int pw_rdma_finish(struct pw_rdma_pool *pool, bool publish);
+```
+"""
+function pw_rdma_finish(pool, publish)
+    @ccall libpipewire_ao.pw_rdma_finish(pool::Ptr{pw_rdma_pool}, publish::Bool)::Cint
+end
+
+"""
+    pw_rdma_pool_destroy(pool)
+
+After peer deregistration and release of all FDs, establish quiescence and free storage. On failure retain the pool and retry destruction only.
+
+### Prototype
+```c
+int pw_rdma_pool_destroy(struct pw_rdma_pool *pool);
+```
+"""
+function pw_rdma_pool_destroy(pool)
+    @ccall libpipewire_ao.pw_rdma_pool_destroy(pool::Ptr{pw_rdma_pool})::Cint
+end
+
 mutable struct spa_thread end
 
 struct spa_thread_utils

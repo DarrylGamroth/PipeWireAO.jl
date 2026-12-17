@@ -355,6 +355,8 @@ include("command_endpoint.jl")
 include("stream.jl")
 include("metadata_records.jl")
 include("filter.jl")
+include("rdma.jl")
+export RDMAPool, export_dmabuf, with_rdma_frame
 include("listeners.jl")
 include("ndarray_exchange.jl")
 
