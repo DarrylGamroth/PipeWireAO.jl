@@ -851,3 +851,35 @@ completed checks and platform boundaries.
 
 PipeWireAO.jl is available under the [MIT License](LICENSE). The generated
 bindings carry [upstream PipeWire and PipeWireAO notices](THIRD_PARTY_NOTICES.md).
+
+## GPUDirect RDMA buffer loans
+
+Use a native PipeWireAO build with the optional `pipewire/rdma.h` API and
+GPUDirect support. The released 4.0.13 library predates these symbols.
+Create `RDMAPool(capacities)` in the owning CUDA primary context on a dedicated
+coordinator. Pass owned duplicates from `export_dmabuf(pool, i)` to the peer
+using one-based Julia indices. After peer completion, `with_rdma_frame`
+borrows FD-only FilterBuffers and calls the device executor with a borrowed CUDA
+stream handle and two tuples of addresses. Submit work on that stream or
+join all other work to it before returning. Returning false or throwing discards publication. Synchronous
+finish waits for the pool stream. Only notify the peer
+after accepted completion. On finish failure, quarantine every loan.
+
+For stock synchronous host callbacks use `NdArrayFilter(...; staged_rdma=pool)`.
+Prepare 2 to 64 repetitions of all input capacities followed by all output
+capacities per repetition. Export input slots before construction. The filter
+allocates output DMA-BUFs. Require peer DMA completion before every queue or
+return. The data loop waits for D2H staging before the callback and H2D
+completion before output publication. Close the filter before the pool.
+
+Stop the peer and release registrations and duplicate FDs before calling
+`close(pool)`. Dropping a pool cannot establish peer quiescence and does
+not free device memory. The stand-in test in `test/rdma.jl` requires a local
+CPU-only provider selected through the JLL library preference.
+
+For direct execution pass `device_rdma=pool` to `NdArrayFilter` with a
+dedicated `on_process(stream, inputs, outputs)` callback. The stream is a
+borrowed CUDA stream handle. Payload addresses refer to device memory.
+Never wrap them in Julia host arrays. Submit work on this stream before
+returning. PipeWireAO waits before publication. The pool ownership, peer
+completion and shutdown rules above also apply to this mode.

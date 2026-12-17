@@ -8220,6 +8220,38 @@ end
 """Opaque owner of one main loop, PipeWire filter, and copied declaration."""
 mutable struct pw_ndarray_filter end
 
+mutable struct pw_rdma_pool end
+
+# typedef int ( * pw_ndarray_device_process_t ) ( void * data , uint64_t stream , const struct pw_ndarray_filter_buffer * inputs , uint32_t n_inputs , struct pw_ndarray_filter_buffer * outputs , uint32_t n_outputs )
+"""Direct synchronous endpoint. Only the device process callback receives borrowed CUDA addresses, encoded in the data fields. It must never use host accessors. Join all work to the supplied stream before returning."""
+const pw_ndarray_device_process_t = Ptr{Cvoid}
+
+"""
+    pw_ndarray_filter_new_device(config, pool, process, filter)
+
+### Prototype
+```c
+int pw_ndarray_filter_new_device(const struct pw_ndarray_filter_config *config, struct pw_rdma_pool *pool, pw_ndarray_device_process_t process, struct pw_ndarray_filter **filter);
+```
+"""
+function pw_ndarray_filter_new_device(config, pool, process, filter)
+    @ccall libpipewire_ao.pw_ndarray_filter_new_device(config::Ptr{pw_ndarray_filter_config}, pool::Ptr{pw_rdma_pool}, process::pw_ndarray_device_process_t, filter::Ptr{Ptr{pw_ndarray_filter}})::Cint
+end
+
+"""
+    pw_ndarray_filter_new_staged(config, pool, filter)
+
+Synchronous FD-only endpoint with pinned host staging. The peer must complete DMA before queueing. Keep pool alive until filter destruction.
+
+### Prototype
+```c
+int pw_ndarray_filter_new_staged(const struct pw_ndarray_filter_config *config, struct pw_rdma_pool *pool, struct pw_ndarray_filter **filter);
+```
+"""
+function pw_ndarray_filter_new_staged(config, pool, filter)
+    @ccall libpipewire_ao.pw_ndarray_filter_new_staged(config::Ptr{pw_ndarray_filter_config}, pool::Ptr{pw_rdma_pool}, filter::Ptr{Ptr{pw_ndarray_filter}})::Cint
+end
+
 """
     pw_ndarray_filter_new(config, filter)
 
@@ -8404,6 +8436,107 @@ void pw_ndarray_filter_destroy(struct pw_ndarray_filter *filter);
 """
 function pw_ndarray_filter_destroy(filter)
     @ccall libpipewire_ao.pw_ndarray_filter_destroy(filter::Ptr{pw_ndarray_filter})::Cvoid
+end
+
+"""
+    pw_rdma_port
+
+One negotiated FD-only linear payload. Inputs precede outputs. The address is a device address valid only between successful begin and finish.
+
+| Field  | Note                                                                                                                          |
+| :----- | :---------------------------------------------------------------------------------------------------------------------------- |
+| stream | Borrowed nonblocking CUstream, identical for every port. Submit all accesses here or join them to this stream before finish.  |
+"""
+struct pw_rdma_port
+    buffer::Ptr{spa_buffer}
+    bytes::UInt32
+    alignment::UInt32
+    address::UInt64
+    stream::UInt64
+end
+
+"""
+    pw_rdma_pool_new(capacities, count, result)
+
+Create device allocations in the current primary context. All calls are serialized by one owner. Returns negative errno on failure, including -ENOTSUP when built without GPUDirect. No allocation on the frame path.
+
+### Prototype
+```c
+int pw_rdma_pool_new(const uint32_t *capacities, uint32_t count, struct pw_rdma_pool **result);
+```
+"""
+function pw_rdma_pool_new(capacities, count, result)
+    @ccall libpipewire_ao.pw_rdma_pool_new(capacities::Ptr{UInt32}, count::UInt32, result::Ptr{Ptr{pw_rdma_pool}})::Cint
+end
+
+"""
+    pw_rdma_pool_export(pool, index)
+
+Return an owned CLOEXEC duplicate for registration with the peer.
+
+### Prototype
+```c
+int pw_rdma_pool_export(struct pw_rdma_pool *pool, uint32_t index);
+```
+"""
+function pw_rdma_pool_export(pool, index)
+    @ccall libpipewire_ao.pw_rdma_pool_export(pool::Ptr{pw_rdma_pool}, index::UInt32)::Cint
+end
+
+"""
+    pw_rdma_begin_stream(pool, ports, n_inputs, n_outputs, peer_complete)
+
+On a dedicated coordinator after observing peer completion, validate all borrowed DMA-BUFs, order peer writes and lend addresses. The caller holds exclusive buffer loans until finish and enforces negotiated formats.
+
+### Prototype
+```c
+int pw_rdma_begin_stream(struct pw_rdma_pool *pool, struct pw_rdma_port *ports, uint32_t n_inputs, uint32_t n_outputs, bool peer_complete);
+```
+"""
+function pw_rdma_begin_stream(pool, ports, n_inputs, n_outputs, peer_complete)
+    @ccall libpipewire_ao.pw_rdma_begin_stream(pool::Ptr{pw_rdma_pool}, ports::Ptr{pw_rdma_port}, n_inputs::UInt32, n_outputs::UInt32, peer_complete::Bool)::Cint
+end
+
+"""
+    pw_rdma_device_copy(stream, dst, src, bytes)
+
+Queue an exact device copy on a borrowed pool stream. The caller must supply disjoint valid device ranges and keep both loans until finish.
+
+### Prototype
+```c
+int pw_rdma_device_copy(uint64_t stream, uint64_t dst, uint64_t src, uint32_t bytes);
+```
+"""
+function pw_rdma_device_copy(stream, dst, src, bytes)
+    @ccall libpipewire_ao.pw_rdma_device_copy(stream::UInt64, dst::UInt64, src::UInt64, bytes::UInt32)::Cint
+end
+
+"""
+    pw_rdma_finish(pool, publish)
+
+Wait for local work before committing all output chunk sizes or discarding the frame. On error quarantine all loans and stop the peer before teardown.
+
+### Prototype
+```c
+int pw_rdma_finish(struct pw_rdma_pool *pool, bool publish);
+```
+"""
+function pw_rdma_finish(pool, publish)
+    @ccall libpipewire_ao.pw_rdma_finish(pool::Ptr{pw_rdma_pool}, publish::Bool)::Cint
+end
+
+"""
+    pw_rdma_pool_destroy(pool)
+
+After peer deregistration and release of all FDs, establish quiescence and free storage. On failure retain the pool and retry destruction only.
+
+### Prototype
+```c
+int pw_rdma_pool_destroy(struct pw_rdma_pool *pool);
+```
+"""
+function pw_rdma_pool_destroy(pool)
+    @ccall libpipewire_ao.pw_rdma_pool_destroy(pool::Ptr{pw_rdma_pool})::Cint
 end
 
 mutable struct spa_thread end
