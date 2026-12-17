@@ -78,7 +78,7 @@ jobs:
           export CFLAGS="-I$RUNNER_TEMP/headers/nvidia/cu13/include"
           cc -D_GNU_SOURCE $CFLAGS -fPIC -c native/src/tests/rdma-test-driver.c -o "$RUNNER_TEMP/driver.o"
           ar rcs "$RUNNER_TEMP/libcuda.a" "$RUNNER_TEMP/driver.o"
-          LDFLAGS="-L$RUNNER_TEMP" meson setup build native -Dgpudirect=true -Dauto_features=disabled -Dbuildtype=release
+          LDFLAGS="-L$RUNNER_TEMP" meson setup build native -Dgpudirect=true -Dauto_features=disabled -Dflatpak=disabled -Dbuildtype=release
           meson compile -C build pipewire-ao-0.3
           printf '[PipeWireAO_jll]\nlibpipewire_ao_path = "%s"\n' "$PWD/build/src/pipewire/libpipewire-ao-0.3.so.0" > LocalPreferences.toml
           julia --startup-file=no --project=. --code-coverage=user test/rdma.jl
