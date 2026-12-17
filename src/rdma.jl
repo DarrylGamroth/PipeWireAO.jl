@@ -45,7 +45,9 @@ end
 Borrow FD-only FilterBuffer tuples for one synchronous call. Supply the negotiated
 byte sizes and alignments in input then output order. Set `peer_complete` only
 after observing peer completion. Keep the buffers dequeued and exclusively owned.
-The callback receives two tuples of device addresses and returns true to publish
+The callback receives a borrowed CUDA stream handle followed by two tuples of
+device addresses. Submit all work on this stream or join it there before
+returning. Never retain or destroy the stream. Return true to publish
 or false to reject. Never retain addresses or access them as host pointers.
 On a finish error quarantine the loans and stop the peer before closing the pool.
 """
@@ -59,16 +61,16 @@ function with_rdma_frame(f, pool::RDMAPool,
     GC.@preserve pool buffers begin
         for (i, buffer) in enumerate(buffers)
             native = unsafe_load(_require_available(buffer)).buffer
-            pool.ports[i] = LibPipeWire.pw_rdma_port(native, sizes[i], alignments[i], 0)
+            pool.ports[i] = LibPipeWire.pw_rdma_port(native, sizes[i], alignments[i], 0, 0)
         end
-        _check_result(:pw_rdma_begin, LibPipeWire.pw_rdma_begin(
+        _check_result(:pw_rdma_begin_stream, LibPipeWire.pw_rdma_begin_stream(
             pool.handle, pool.ports, length(inputs), length(outputs), peer_complete))
         pool.active = true
         publish = false
         try
             sources = ntuple(i -> pool.ports[i].address, length(inputs))
             targets = ntuple(i -> pool.ports[length(inputs) + i].address, length(outputs))
-            publish = f(sources, targets)::Bool
+            publish = f(pool.ports[1].stream, sources, targets)::Bool
         finally
             pool.active = false
             _check_result(:pw_rdma_finish, LibPipeWire.pw_rdma_finish(pool.handle, publish))

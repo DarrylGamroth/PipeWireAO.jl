@@ -859,10 +859,18 @@ GPUDirect support. The released 4.0.13 library predates these symbols.
 Create `RDMAPool(capacities)` in the owning CUDA primary context on a dedicated
 coordinator. Pass owned duplicates from `export_dmabuf(pool, i)` to the peer
 using one-based Julia indices. After peer completion, `with_rdma_frame`
-borrows FD-only FilterBuffers and calls the device executor with two tuples
-of addresses. Returning false or throwing discards publication. Synchronous
-finish can block on all work in the primary context. Only notify the peer
+borrows FD-only FilterBuffers and calls the device executor with a borrowed CUDA
+stream handle and two tuples of addresses. Submit work on that stream or
+join all other work to it before returning. Returning false or throwing discards publication. Synchronous
+finish waits for the pool stream. Only notify the peer
 after accepted completion. On finish failure, quarantine every loan.
+
+For stock synchronous host callbacks use `NdArrayFilter(...; staged_rdma=pool)`.
+Prepare 2 to 64 repetitions of all input capacities followed by all output
+capacities per repetition. Export input slots before construction. The filter
+allocates output DMA-BUFs. Require peer DMA completion before every queue or
+return. The data loop waits for D2H staging before the callback and H2D
+completion before output publication. Close the filter before the pool.
 
 Stop the peer and release registrations and duplicate FDs before calling
 `close(pool)`. Dropping a pool cannot establish peer quiescence and does

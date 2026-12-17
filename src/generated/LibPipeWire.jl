@@ -8220,6 +8220,22 @@ end
 """Opaque owner of one main loop, PipeWire filter, and copied declaration."""
 mutable struct pw_ndarray_filter end
 
+mutable struct pw_rdma_pool end
+
+"""
+    pw_ndarray_filter_new_staged(config, pool, filter)
+
+Synchronous FD-only endpoint with pinned host staging. The peer must complete DMA before queueing. Keep pool alive until filter destruction.
+
+### Prototype
+```c
+int pw_ndarray_filter_new_staged(const struct pw_ndarray_filter_config *config, struct pw_rdma_pool *pool, struct pw_ndarray_filter **filter);
+```
+"""
+function pw_ndarray_filter_new_staged(config, pool, filter)
+    @ccall libpipewire_ao.pw_ndarray_filter_new_staged(config::Ptr{pw_ndarray_filter_config}, pool::Ptr{pw_rdma_pool}, filter::Ptr{Ptr{pw_ndarray_filter}})::Cint
+end
+
 """
     pw_ndarray_filter_new(config, filter)
 
@@ -8406,18 +8422,21 @@ function pw_ndarray_filter_destroy(filter)
     @ccall libpipewire_ao.pw_ndarray_filter_destroy(filter::Ptr{pw_ndarray_filter})::Cvoid
 end
 
-mutable struct pw_rdma_pool end
-
 """
     pw_rdma_port
 
 One negotiated FD-only linear payload. Inputs precede outputs. The address is a device address valid only between successful begin and finish.
+
+| Field  | Note                                                                                                                          |
+| :----- | :---------------------------------------------------------------------------------------------------------------------------- |
+| stream | Borrowed nonblocking CUstream, identical for every port. Submit all accesses here or join them to this stream before finish.  |
 """
 struct pw_rdma_port
     buffer::Ptr{spa_buffer}
     bytes::UInt32
     alignment::UInt32
     address::UInt64
+    stream::UInt64
 end
 
 """
@@ -8449,17 +8468,17 @@ function pw_rdma_pool_export(pool, index)
 end
 
 """
-    pw_rdma_begin(pool, ports, n_inputs, n_outputs, peer_complete)
+    pw_rdma_begin_stream(pool, ports, n_inputs, n_outputs, peer_complete)
 
 On a dedicated coordinator after observing peer completion, validate all borrowed DMA-BUFs, order peer writes and lend addresses. The caller holds exclusive buffer loans until finish and enforces negotiated formats.
 
 ### Prototype
 ```c
-int pw_rdma_begin(struct pw_rdma_pool *pool, struct pw_rdma_port *ports, uint32_t n_inputs, uint32_t n_outputs, bool peer_complete);
+int pw_rdma_begin_stream(struct pw_rdma_pool *pool, struct pw_rdma_port *ports, uint32_t n_inputs, uint32_t n_outputs, bool peer_complete);
 ```
 """
-function pw_rdma_begin(pool, ports, n_inputs, n_outputs, peer_complete)
-    @ccall libpipewire_ao.pw_rdma_begin(pool::Ptr{pw_rdma_pool}, ports::Ptr{pw_rdma_port}, n_inputs::UInt32, n_outputs::UInt32, peer_complete::Bool)::Cint
+function pw_rdma_begin_stream(pool, ports, n_inputs, n_outputs, peer_complete)
+    @ccall libpipewire_ao.pw_rdma_begin_stream(pool::Ptr{pw_rdma_pool}, ports::Ptr{pw_rdma_port}, n_inputs::UInt32, n_outputs::UInt32, peer_complete::Bool)::Cint
 end
 
 """
