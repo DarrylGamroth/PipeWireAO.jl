@@ -876,3 +876,10 @@ Stop the peer and release registrations and duplicate FDs before calling
 `close(pool)`. Dropping a pool cannot establish peer quiescence and does
 not free device memory. The stand-in test in `test/rdma.jl` requires a local
 CPU-only provider selected through the JLL library preference.
+
+For direct execution pass `device_rdma=pool` to `NdArrayFilter` with a
+dedicated `on_process(stream, inputs, outputs)` callback. The stream is a
+borrowed CUDA stream handle. Payload addresses refer to device memory.
+Never wrap them in Julia host arrays. Submit work on this stream before
+returning. PipeWireAO waits before publication. The pool ownership, peer
+completion and shutdown rules above also apply to this mode.

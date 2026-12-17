@@ -8222,6 +8222,22 @@ mutable struct pw_ndarray_filter end
 
 mutable struct pw_rdma_pool end
 
+# typedef int ( * pw_ndarray_device_process_t ) ( void * data , uint64_t stream , const struct pw_ndarray_filter_buffer * inputs , uint32_t n_inputs , struct pw_ndarray_filter_buffer * outputs , uint32_t n_outputs )
+"""Direct synchronous endpoint. Only the device process callback receives borrowed CUDA addresses, encoded in the data fields. It must never use host accessors. Join all work to the supplied stream before returning."""
+const pw_ndarray_device_process_t = Ptr{Cvoid}
+
+"""
+    pw_ndarray_filter_new_device(config, pool, process, filter)
+
+### Prototype
+```c
+int pw_ndarray_filter_new_device(const struct pw_ndarray_filter_config *config, struct pw_rdma_pool *pool, pw_ndarray_device_process_t process, struct pw_ndarray_filter **filter);
+```
+"""
+function pw_ndarray_filter_new_device(config, pool, process, filter)
+    @ccall libpipewire_ao.pw_ndarray_filter_new_device(config::Ptr{pw_ndarray_filter_config}, pool::Ptr{pw_rdma_pool}, process::pw_ndarray_device_process_t, filter::Ptr{Ptr{pw_ndarray_filter}})::Cint
+end
+
 """
     pw_ndarray_filter_new_staged(config, pool, filter)
 
@@ -8479,6 +8495,20 @@ int pw_rdma_begin_stream(struct pw_rdma_pool *pool, struct pw_rdma_port *ports, 
 """
 function pw_rdma_begin_stream(pool, ports, n_inputs, n_outputs, peer_complete)
     @ccall libpipewire_ao.pw_rdma_begin_stream(pool::Ptr{pw_rdma_pool}, ports::Ptr{pw_rdma_port}, n_inputs::UInt32, n_outputs::UInt32, peer_complete::Bool)::Cint
+end
+
+"""
+    pw_rdma_device_copy(stream, dst, src, bytes)
+
+Queue an exact device copy on a borrowed pool stream. The caller must supply disjoint valid device ranges and keep both loans until finish.
+
+### Prototype
+```c
+int pw_rdma_device_copy(uint64_t stream, uint64_t dst, uint64_t src, uint32_t bytes);
+```
+"""
+function pw_rdma_device_copy(stream, dst, src, bytes)
+    @ccall libpipewire_ao.pw_rdma_device_copy(stream::UInt64, dst::UInt64, src::UInt64, bytes::UInt32)::Cint
 end
 
 """

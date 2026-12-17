@@ -604,6 +604,7 @@ function NdArrayFilter(
     name::AbstractString,
     port_declarations;
     staged_rdma=nothing,
+    device_rdma=nothing,
     remote::Union{Nothing,AbstractString}=nothing,
     on_prepare=nothing,
     on_process,
@@ -698,7 +699,14 @@ function NdArrayFilter(
                 pointer_from_objref(filter),
             ),
         )
-        if isnothing(staged_rdma)
+        if !isnothing(device_rdma)
+            isnothing(staged_rdma) || throw(ArgumentError("select one RDMA mode"))
+            pool = device_rdma::RDMAPool
+            isopen(pool) || throw(InvalidStateException("closed RDMA pool", :closed))
+            callback = _device_process_pointer(typeof(filter))
+            _check_result(:pw_ndarray_filter_new_device,
+                LibPipeWire.pw_ndarray_filter_new_device(config, pool.handle, callback, result))
+        elseif isnothing(staged_rdma)
             _check_result(:pw_ndarray_filter_new, LibPipeWire.pw_ndarray_filter_new(config, result))
         else
             pool = staged_rdma::RDMAPool

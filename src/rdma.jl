@@ -78,3 +78,34 @@ function with_rdma_frame(f, pool::RDMAPool,
         return publish
     end
 end
+
+# This separate C entry point never calls the host array processor.
+function _device_process(cookie::Ptr{T}, stream::UInt64,
+        inputs::Ptr{LibPipeWire.pw_ndarray_filter_buffer}, n_inputs::UInt32,
+        outputs::Ptr{LibPipeWire.pw_ndarray_filter_buffer}, n_outputs::UInt32)::Cint where {T<:NdArrayFilter}
+    cookie == C_NULL && return _NDARRAY_FILTER_CALLBACK_ERROR
+    filter = unsafe_pointer_to_objref(cookie)::T
+    try
+        iszero(stream) && throw(ArgumentError("device completion stream required"))
+        filter.callbacks.on_process(stream,
+            NdArrayFilterBuffers{false}(Ptr{Cvoid}(inputs), n_inputs),
+            NdArrayFilterBuffers{true}(Ptr{Cvoid}(outputs), n_outputs))
+        return Cint(0)
+    catch error
+        _record_ndarray_filter_callback_error(filter, error)
+        return _NDARRAY_FILTER_CALLBACK_ERROR
+    end
+end
+
+@noinline function _device_process_pointer(::Type{T}) where {T<:NdArrayFilter}
+    return @cfunction(_device_process, Cint,
+        (Ptr{T}, UInt64, Ptr{LibPipeWire.pw_ndarray_filter_buffer}, UInt32,
+            Ptr{LibPipeWire.pw_ndarray_filter_buffer}, UInt32))
+end
+
+"""Submit a device copy between disjoint, valid loans held through stream completion."""
+function unsafe_rdma_copy!(stream::UInt64, dst::UInt64, src::UInt64, bytes::Integer)
+    _check_result(:pw_rdma_device_copy,
+        LibPipeWire.pw_rdma_device_copy(stream, dst, src, UInt32(bytes)))
+    return nothing
+end
