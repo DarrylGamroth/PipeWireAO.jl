@@ -60,6 +60,28 @@ jobs:
         run: >-
           julia --startup-file=no --project=.
           -e 'using Pkg; Pkg.test(; coverage=true, julia_args=["--threads=2"])'
+      - name: Check out native device-loan implementation
+        uses: actions/checkout@v7
+        with:
+          repository: DarrylGamroth/PipeWireAO
+          ref: 4b9ab5c85f3146bdafc8f9f10915f89321582cc2
+          path: native
+          persist-credentials: false
+      - name: Exercise RDMA bindings with the native CPU driver double
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y meson ninja-build gettext
+          python3 -m pip install --target "$RUNNER_TEMP/headers" --only-binary=:all: --no-deps --require-hashes -r - <<'REQUIREMENTS'
+          nvidia-cuda-runtime==13.5.76 --hash=sha256:9b23c3a1cfd00e47ab730c5f74c5ae75521feb803bf4e65b7870e8b6bbff5f13
+          nvidia-cuda-crt==13.5.79 --hash=sha256:3f0bb34086652b99925eba59087b095fd10d5f9569c25bcb73e666ba4ebebb94
+          REQUIREMENTS
+          export CFLAGS="-I$RUNNER_TEMP/headers/nvidia/cu13/include"
+          cc -D_GNU_SOURCE $CFLAGS -fPIC -c native/src/tests/rdma-test-driver.c -o "$RUNNER_TEMP/driver.o"
+          ar rcs "$RUNNER_TEMP/libcuda.a" "$RUNNER_TEMP/driver.o"
+          LDFLAGS="-L$RUNNER_TEMP" meson setup build native -Dgpudirect=true -Dauto_features=disabled -Dbuildtype=release
+          meson compile -C build pipewire-ao-0.3
+          printf '[PipeWireAO_jll]\nlibpipewire_ao_path = "%s"\n' "$PWD/build/src/pipewire/libpipewire-ao-0.3.so.0" > LocalPreferences.toml
+          julia --startup-file=no --project=. --code-coverage=user test/rdma.jl
       - uses: julia-actions/julia-processcoverage@v1
         with:
           directories: src
