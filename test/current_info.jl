@@ -440,6 +440,7 @@ end
             PipeWireAO.SPA.PARAM_FORMAT,
             Pod(audio_format_param()),
         ) === bound_node
+        @test_throws ArgumentError send_command!(bound_node, device_command(0))
         @test send_command!(
             bound_node,
             node_command(PipeWireAO.SPA.NODE_COMMAND_SUSPEND),

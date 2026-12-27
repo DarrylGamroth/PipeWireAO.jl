@@ -962,6 +962,7 @@ include("examples.jl")
             UInt32(4),
             Int32(2),
             SPA.CHUNK_FLAG_CORRUPTED,
+            UInt32(0),
         ),
     )
     header = Ref(
@@ -1128,7 +1129,7 @@ include("examples.jl")
         file_descriptor =
             raw_fd isa Integer ? Cint(raw_fd) : reinterpret(Cint, raw_fd)
         file_chunk = Ref(
-            PipeWireAO.LibPipeWire.spa_chunk(UInt32(0), UInt32(0), Int32(0), Int32(0)),
+            PipeWireAO.LibPipeWire.spa_chunk(UInt32(0), UInt32(0), Int32(0), Int32(0), UInt32(0)),
         )
         file_data = Ref(
             PipeWireAO.LibPipeWire.spa_data(
@@ -1169,6 +1170,24 @@ include("examples.jl")
             close(mapping)
             @test !isopen(mapping)
             close(mapping)
+
+            # Map a short unaligned window above 4 GiB without committing the gap.
+            offset = (Int64(1) << 32) + 17
+            plane = file_data[]
+            file_data[] = PipeWireAO.LibPipeWire.spa_data(
+                plane.type, plane.flags, plane.fd, offset, 8, C_NULL, plane.chunk,
+            )
+            truncate(io, offset + 7)
+            @test_throws ArgumentError map_data(buffer_data(borrowed))
+            truncate(io, offset + 8)
+            high = map_data(buffer_data(borrowed); writable=true)
+            try
+                @test length(bytes(high)) == 8
+                bytes(high)[8] = 0xa5
+                @test read(seek(io, offset + 7), UInt8) == 0xa5
+            finally
+                close(high)
+            end
         end
     end
 

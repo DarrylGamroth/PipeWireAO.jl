@@ -35,7 +35,7 @@ function _ArrayExchangeState(storage::Vector{T}, format::NdArrayFormat{N}, schem
     Base.ENDIAN_BOM == 0x04030201 || throw(ArgumentError("prepared ndarray exchange requires a little-endian host"))
     format.element_type == _array_element_type(T) || throw(ArgumentError("storage element type differs from the wire format"))
     length(storage) == element_count(format) || throw(DimensionMismatch("storage length differs from the wire shape"))
-    payload_size(format) <= typemax(Int32) || throw(ArgumentError("payload exceeds the SPA buffer-size range"))
+    payload_size(format) <= typemax(Int64) || throw(ArgumentError("payload exceeds the SPA buffer-size range"))
     semantic_schema = schema === nothing ? nothing : String(schema)
     _ndarray_schema_string(semantic_schema)
     return _ArrayExchangeState{T,N}(

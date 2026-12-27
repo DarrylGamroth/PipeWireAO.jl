@@ -181,6 +181,9 @@ end
     @test io_event[].size == sizeof(UInt32)
 
     param = audio_format()
+    # Port setup may emit a Tag reset before this explicit format callback.
+    @test all(change -> change[2] == PipeWireAO.LibPipeWire.SPA_PARAM_Tag, param_changes)
+    empty!(param_changes)
     GC.@preserve filter input param PipeWireAO._filter_param_changed(
         filter,
         input.handle,
@@ -237,7 +240,7 @@ end
     @test_throws ArgumentError emit_event!(filter, Pod(Int32(1)))
 
     allocation_chunk = Ref(
-        PipeWireAO.LibPipeWire.spa_chunk(UInt32(0), UInt32(0), Int32(0), Int32(0)),
+        PipeWireAO.LibPipeWire.spa_chunk(UInt32(0), UInt32(0), Int32(0), Int32(0), UInt32(0)),
     )
     allocation_data = Ref(
         PipeWireAO.LibPipeWire.spa_data(
@@ -360,6 +363,7 @@ end
             UInt32(4),
             Int32(2),
             SPA.CHUNK_FLAG_CORRUPTED,
+            UInt32(0),
         ),
     )
     header = Ref(
@@ -511,7 +515,7 @@ end
         raw_fd = Base.fd(io)
         file_descriptor = raw_fd isa Integer ? Cint(raw_fd) : reinterpret(Cint, raw_fd)
         file_chunk = Ref(
-            PipeWireAO.LibPipeWire.spa_chunk(UInt32(0), UInt32(0), Int32(0), Int32(0)),
+            PipeWireAO.LibPipeWire.spa_chunk(UInt32(0), UInt32(0), Int32(0), Int32(0), UInt32(0)),
         )
         file_data = Ref(
             PipeWireAO.LibPipeWire.spa_data(

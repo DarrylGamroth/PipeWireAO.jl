@@ -130,7 +130,7 @@ function _proxy_events(::T) where {T<:Proxy}
         (Ref{T}, UInt32, Ptr{LibPipeWire.spa_dict}),
     )
     return LibPipeWire.pw_proxy_events(
-        UInt32(1),
+        LibPipeWire.PW_VERSION_PROXY_EVENTS,
         destroyed,
         bound,
         removed,

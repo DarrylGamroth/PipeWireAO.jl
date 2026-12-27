@@ -15,7 +15,7 @@ function array_exchange_link(core, registry, source, sink)
     input = only(find_globals(registry; interface="PipeWire:Interface:Port",
         properties=("node.id" => string(node_id(sink)), "port.direction" => "in")))
     return with_thread_loop_lock(main_loop(core)) do _
-        create_object(core, "link-factory", Link; properties=Dict(
+        create_object(core, LINK_FACTORY, Link; properties=Dict(
             "link.output.node" => string(node_id(source)), "link.output.port" => string(output.id),
             "link.input.node" => string(node_id(sink)), "link.input.port" => string(input.id),
             "object.linger" => "false",

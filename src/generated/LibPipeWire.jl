@@ -4415,18 +4415,20 @@ const _SPA_DATA_LAST = 6 % UInt32
 
 Chunk of memory, can change for each buffer
 
-| Field  | Note                                                                                                 |
-| :----- | :--------------------------------------------------------------------------------------------------- |
-| offset | offset of valid data. Should be taken modulo the data maxsize to get the offset in the data memory.  |
-| size   | size of valid data. Should be clamped to maxsize.                                                    |
-| stride | stride of valid data                                                                                 |
-| flags  | chunk flags                                                                                          |
+| Field    | Note                                                                                                 |
+| :------- | :--------------------------------------------------------------------------------------------------- |
+| offset   | offset of valid data. Should be taken modulo the data maxsize to get the offset in the data memory.  |
+| size     | size of valid data. Should be clamped to maxsize.                                                    |
+| stride   | stride of valid data                                                                                 |
+| flags    | chunk flags                                                                                          |
+| reserved | reserved for future use, set to zero                                                                 |
 """
 struct spa_chunk
-    offset::UInt32
-    size::UInt32
-    stride::Int32
+    offset::UInt64
+    size::UInt64
+    stride::Int64
     flags::Int32
+    reserved::UInt32
 end
 
 """
@@ -4448,8 +4450,8 @@ struct spa_data
     type::UInt32
     flags::UInt32
     fd::Int64
-    mapoffset::UInt32
-    maxsize::UInt32
+    mapoffset::UInt64
+    maxsize::UInt64
     data::Ptr{Cvoid}
     chunk::Ptr{spa_chunk}
 end
@@ -4761,13 +4763,13 @@ const PW_MEMBLOCK_FLAG_READWRITE = 3 % UInt32
 """
     pw_memmap_flags
 
-| Enumerator                   | Note                                                                      |
-| :--------------------------- | :------------------------------------------------------------------------ |
-| PW\\_MEMMAP\\_FLAG\\_READ    | map in read mode                                                          |
-| PW\\_MEMMAP\\_FLAG\\_WRITE   | map in write mode                                                         |
-| PW\\_MEMMAP\\_FLAG\\_TWICE   | map the same area twice after each other, creating a circular ringbuffer  |
-| PW\\_MEMMAP\\_FLAG\\_PRIVATE | writes will be private                                                    |
-| PW\\_MEMMAP\\_FLAG\\_LOCKED  | lock the memory into RAM                                                  |
+| Enumerator                   | Note                                          |
+| :--------------------------- | :-------------------------------------------- |
+| PW\\_MEMMAP\\_FLAG\\_READ    | map in read mode                              |
+| PW\\_MEMMAP\\_FLAG\\_WRITE   | map in write mode                             |
+| PW\\_MEMMAP\\_FLAG\\_TWICE   | reserved for double mapping, returns ENOTSUP  |
+| PW\\_MEMMAP\\_FLAG\\_PRIVATE | writes will be private                        |
+| PW\\_MEMMAP\\_FLAG\\_LOCKED  | lock the memory into RAM                      |
 """
 const pw_memmap_flags = UInt32
 const PW_MEMMAP_FLAG_NONE = 0 % UInt32
@@ -4798,8 +4800,8 @@ struct pw_memmap
     block::Ptr{Cvoid} # block::Ptr{pw_memblock}
     ptr::Ptr{Cvoid}
     flags::UInt32
-    offset::UInt32
-    size::UInt32
+    offset::UInt64
+    size::UInt64
     tag::NTuple{5, UInt32}
 end
 
@@ -4821,7 +4823,7 @@ Memory block structure
 | flags       | flags for the memory block on of enum [`pw_memblock_flags`](@ref)  |
 | type        | type of the fd, one of enum [`spa_data_type`](@ref)                |
 | fd          | fd                                                                 |
-| size        | size of memory                                                     |
+| size        | backing bytes, zero if unknown                                     |
 | page\\_size | actual backing page size                                           |
 | map         | optional map when PW\\_MEMBLOCK\\_FLAG\\_MAP was given             |
 """
@@ -4832,7 +4834,7 @@ struct pw_memblock
     flags::UInt32
     type::UInt32
     fd::Cint
-    size::UInt32
+    size::UInt64
     page_size::UInt32
     map::Ptr{pw_memmap}
 end
@@ -4916,11 +4918,11 @@ Allocate a memory block from the pool
 
 ### Prototype
 ```c
-struct pw_memblock * pw_mempool_alloc(struct pw_mempool *pool, enum pw_memblock_flags flags, uint32_t type, size_t size);
+struct pw_memblock * pw_mempool_alloc(struct pw_mempool *pool, enum pw_memblock_flags flags, uint32_t type, uint64_t size);
 ```
 """
 function pw_mempool_alloc(pool, flags, _type, size)
-    @ccall libpipewire_ao.pw_mempool_alloc(pool::Ptr{pw_mempool}, flags::pw_memblock_flags, _type::UInt32, size::Csize_t)::Ptr{pw_memblock}
+    @ccall libpipewire_ao.pw_mempool_alloc(pool::Ptr{pw_mempool}, flags::pw_memblock_flags, _type::UInt32, size::UInt64)::Ptr{pw_memblock}
 end
 
 """
@@ -4954,7 +4956,7 @@ end
 """
     pw_memblock_free(mem)
 
-Free a memblock regardless of the refcount and destroy all mappings
+Force destruction of a block and its local views. Existing imported views keep their address range until release.
 
 ### Prototype
 ```c
@@ -5024,15 +5026,15 @@ end
 """
     pw_memblock_map(block, flags, offset, size, tag)
 
-Map a region of a memory block
+Map a nonempty region. Each returned view retains the block until [`pw_memmap_free`](@ref)(). Explicit block or pool destruction invalidates its views.
 
 ### Prototype
 ```c
-struct pw_memmap * pw_memblock_map(struct pw_memblock *block, enum pw_memmap_flags flags, uint32_t offset, uint32_t size, uint32_t tag[5]);
+struct pw_memmap * pw_memblock_map(struct pw_memblock *block, enum pw_memmap_flags flags, uint64_t offset, uint64_t size, uint32_t tag[5]);
 ```
 """
 function pw_memblock_map(block, flags, offset, size, tag)
-    @ccall libpipewire_ao.pw_memblock_map(block::Ptr{pw_memblock}, flags::pw_memmap_flags, offset::UInt32, size::UInt32, tag::Ptr{UInt32})::Ptr{pw_memmap}
+    @ccall libpipewire_ao.pw_memblock_map(block::Ptr{pw_memblock}, flags::pw_memmap_flags, offset::UInt64, size::UInt64, tag::Ptr{UInt32})::Ptr{pw_memmap}
 end
 
 """
@@ -5042,23 +5044,25 @@ Map a region of a memory block with *id*
 
 ### Prototype
 ```c
-struct pw_memmap * pw_mempool_map_id(struct pw_mempool *pool, uint32_t id, enum pw_memmap_flags flags, uint32_t offset, uint32_t size, uint32_t tag[5]);
+struct pw_memmap * pw_mempool_map_id(struct pw_mempool *pool, uint32_t id, enum pw_memmap_flags flags, uint64_t offset, uint64_t size, uint32_t tag[5]);
 ```
 """
 function pw_mempool_map_id(pool, id, flags, offset, size, tag)
-    @ccall libpipewire_ao.pw_mempool_map_id(pool::Ptr{pw_mempool}, id::UInt32, flags::pw_memmap_flags, offset::UInt32, size::UInt32, tag::Ptr{UInt32})::Ptr{pw_memmap}
+    @ccall libpipewire_ao.pw_mempool_map_id(pool::Ptr{pw_mempool}, id::UInt32, flags::pw_memmap_flags, offset::UInt64, size::UInt64, tag::Ptr{UInt32})::Ptr{pw_memmap}
 end
 
 """
     pw_mempool_import_map(pool, other, data, size, tag)
 
+Share a subview of an existing, shared mapping from another pool. The complete span must fit a live view in the source pool.
+
 ### Prototype
 ```c
-struct pw_memmap * pw_mempool_import_map(struct pw_mempool *pool, struct pw_mempool *other, void *data, uint32_t size, uint32_t tag[5]);
+struct pw_memmap * pw_mempool_import_map(struct pw_mempool *pool, struct pw_mempool *other, void *data, uint64_t size, uint32_t tag[5]);
 ```
 """
 function pw_mempool_import_map(pool, other, data, size, tag)
-    @ccall libpipewire_ao.pw_mempool_import_map(pool::Ptr{pw_mempool}, other::Ptr{pw_mempool}, data::Ptr{Cvoid}, size::UInt32, tag::Ptr{UInt32})::Ptr{pw_memmap}
+    @ccall libpipewire_ao.pw_mempool_import_map(pool::Ptr{pw_mempool}, other::Ptr{pw_mempool}, data::Ptr{Cvoid}, size::UInt64, tag::Ptr{UInt32})::Ptr{pw_memmap}
 end
 
 """
@@ -5101,8 +5105,8 @@ parameters to map a memory range
 """
 struct pw_map_range
     start::UInt32
-    offset::UInt32
-    size::UInt32
+    offset::UInt64
+    size::UInt64
 end
 
 """
@@ -7089,7 +7093,7 @@ IO area to exchange a memory region
 """
 struct spa_io_memory
     status::Int32
-    size::UInt32
+    size::UInt64
     data::Ptr{Cvoid}
 end
 
@@ -7106,8 +7110,8 @@ A range, suitable for input ports that can suggest a range to output ports
 """
 struct spa_io_range
     offset::UInt64
-    min_size::UInt32
-    max_size::UInt32
+    min_size::UInt64
+    max_size::UInt64
 end
 
 """
@@ -8106,8 +8110,8 @@ struct pw_ndarray_filter_buffer
     struct_size::UInt32
     flags::UInt32
     data::Ptr{Cvoid}
-    size::UInt32
-    capacity::UInt32
+    size::UInt64
+    capacity::UInt64
     n_metas::UInt32
     reserved::UInt32
     metas::Ptr{spa_meta}
@@ -9428,8 +9432,8 @@ properties for SPA\\_TYPE\\_OBJECT\\_ParamBuffers
 | :----------------------------------- | :------------------------------------------------------------------------------ |
 | SPA\\_PARAM\\_BUFFERS\\_buffers      | number of buffers (Int)                                                         |
 | SPA\\_PARAM\\_BUFFERS\\_blocks       | number of data blocks per buffer (Int)                                          |
-| SPA\\_PARAM\\_BUFFERS\\_size         | size of a data block memory (Int)                                               |
-| SPA\\_PARAM\\_BUFFERS\\_stride       | stride of data block memory (Int)                                               |
+| SPA\\_PARAM\\_BUFFERS\\_size         | nonnegative data block size in bytes (Long)                                     |
+| SPA\\_PARAM\\_BUFFERS\\_stride       | signed byte stride of data block memory (Long)                                  |
 | SPA\\_PARAM\\_BUFFERS\\_align        | alignment of data block memory (Int)                                            |
 | SPA\\_PARAM\\_BUFFERS\\_dataType     | possible memory types (flags choice Int, mask of enum [`spa_data_type`](@ref))  |
 | SPA\\_PARAM\\_BUFFERS\\_metaType     | required meta data types (Int, mask of enum [`spa_meta_type`](@ref))            |
@@ -10528,11 +10532,11 @@ struct spa_audio_info_mpegh
     rate::UInt32
 end
 
-struct __JL_Ctag_188
+struct __JL_Ctag_208
     data::NTuple{276, UInt8}
 end
 
-function Base.getproperty(x::Ptr{__JL_Ctag_188}, f::Symbol)
+function Base.getproperty(x::Ptr{__JL_Ctag_208}, f::Symbol)
     f === :raw && return Ptr{spa_audio_info_raw}(x + 0)
     f === :dsp && return Ptr{spa_audio_info_dsp}(x + 0)
     f === :iec958 && return Ptr{spa_audio_info_iec958}(x + 0)
@@ -10555,18 +10559,18 @@ function Base.getproperty(x::Ptr{__JL_Ctag_188}, f::Symbol)
     return getfield(x, f)
 end
 
-function Base.getproperty(x::__JL_Ctag_188, f::Symbol)
-    r = Ref{__JL_Ctag_188}(x)
-    ptr = Base.unsafe_convert(Ptr{__JL_Ctag_188}, r)
+function Base.getproperty(x::__JL_Ctag_208, f::Symbol)
+    r = Ref{__JL_Ctag_208}(x)
+    ptr = Base.unsafe_convert(Ptr{__JL_Ctag_208}, r)
     fptr = getproperty(ptr, f)
     GC.@preserve r unsafe_load(fptr)
 end
 
-function Base.setproperty!(x::Ptr{__JL_Ctag_188}, f::Symbol, v)
+function Base.setproperty!(x::Ptr{__JL_Ctag_208}, f::Symbol, v)
     unsafe_store!(getproperty(x, f), v)
 end
 
-function Base.propertynames(x::__JL_Ctag_188, private::Bool = false)
+function Base.propertynames(x::__JL_Ctag_208, private::Bool = false)
     (:raw, :dsp, :iec958, :dsd, :mp3, :aac, :vorbis, :wma, :ra, :amr, :alac, :flac, :ape, :opus, :ac3, :eac3, :truehd, :dts, :mpegh, if private
             fieldnames(typeof(x))
         else
@@ -10588,7 +10592,7 @@ end
 function Base.getproperty(x::Ptr{spa_audio_info}, f::Symbol)
     f === :media_type && return Ptr{UInt32}(x + 0)
     f === :media_subtype && return Ptr{UInt32}(x + 4)
-    f === :info && return Ptr{__JL_Ctag_188}(x + 8)
+    f === :info && return Ptr{__JL_Ctag_208}(x + 8)
     return getfield(x, f)
 end
 
@@ -11170,11 +11174,11 @@ struct spa_video_info_mjpg
     max_framerate::spa_fraction
 end
 
-struct __JL_Ctag_189
+struct __JL_Ctag_209
     data::NTuple{88, UInt8}
 end
 
-function Base.getproperty(x::Ptr{__JL_Ctag_189}, f::Symbol)
+function Base.getproperty(x::Ptr{__JL_Ctag_209}, f::Symbol)
     f === :raw && return Ptr{spa_video_info_raw}(x + 0)
     f === :dsp && return Ptr{spa_video_info_dsp}(x + 0)
     f === :h264 && return Ptr{spa_video_info_h264}(x + 0)
@@ -11182,18 +11186,18 @@ function Base.getproperty(x::Ptr{__JL_Ctag_189}, f::Symbol)
     return getfield(x, f)
 end
 
-function Base.getproperty(x::__JL_Ctag_189, f::Symbol)
-    r = Ref{__JL_Ctag_189}(x)
-    ptr = Base.unsafe_convert(Ptr{__JL_Ctag_189}, r)
+function Base.getproperty(x::__JL_Ctag_209, f::Symbol)
+    r = Ref{__JL_Ctag_209}(x)
+    ptr = Base.unsafe_convert(Ptr{__JL_Ctag_209}, r)
     fptr = getproperty(ptr, f)
     GC.@preserve r unsafe_load(fptr)
 end
 
-function Base.setproperty!(x::Ptr{__JL_Ctag_189}, f::Symbol, v)
+function Base.setproperty!(x::Ptr{__JL_Ctag_209}, f::Symbol, v)
     unsafe_store!(getproperty(x, f), v)
 end
 
-function Base.propertynames(x::__JL_Ctag_189, private::Bool = false)
+function Base.propertynames(x::__JL_Ctag_209, private::Bool = false)
     (:raw, :dsp, :h264, :mjpg, if private
             fieldnames(typeof(x))
         else
@@ -11215,7 +11219,7 @@ end
 function Base.getproperty(x::Ptr{spa_video_info}, f::Symbol)
     f === :media_type && return Ptr{UInt32}(x + 0)
     f === :media_subtype && return Ptr{UInt32}(x + 4)
-    f === :info && return Ptr{__JL_Ctag_189}(x + 8)
+    f === :info && return Ptr{__JL_Ctag_209}(x + 8)
     return getfield(x, f)
 end
 
@@ -11420,5 +11424,95 @@ void spa_hook_remove(struct spa_hook *hook);
 function spa_hook_remove(hook)
     @ccall libspa_ao.spa_hook_remove(hook::Ptr{spa_hook})::Cvoid
 end
+
+const PW_TYPE_INTERFACE_Core = "PipeWire:Interface:Core"
+
+const PW_TYPE_INTERFACE_Registry = "PipeWire:Interface:Registry"
+
+const PW_VERSION_CORE = 0x00000004
+
+const PW_VERSION_REGISTRY = 0x00000003
+
+const PW_VERSION_CORE_EVENTS = 0x00000001
+
+const PW_VERSION_REGISTRY_EVENTS = 0x00000000
+
+const PW_VERSION_PROXY_EVENTS = 0x00000001
+
+const PW_TYPE_INTERFACE_Client = "PipeWire:Interface:Client"
+
+const PW_VERSION_CLIENT = 0x00000003
+
+const PW_VERSION_CLIENT_EVENTS = 0x00000000
+
+const PW_TYPE_INTERFACE_Device = "PipeWire:Interface:Device"
+
+const PW_VERSION_DEVICE = 0x00000004
+
+const PW_VERSION_DEVICE_EVENTS = 0x00000000
+
+const PW_TYPE_INTERFACE_Factory = "PipeWire:Interface:Factory"
+
+const PW_LINK_FACTORY = "link-factory"
+
+const PW_SPA_NODE_FACTORY = "spa-node-factory"
+
+const PW_VERSION_FACTORY = 0x00000003
+
+const PW_VERSION_FACTORY_EVENTS = 0x00000000
+
+const PW_TYPE_INTERFACE_Link = "PipeWire:Interface:Link"
+
+const PW_VERSION_LINK = 0x00000003
+
+const PW_VERSION_LINK_EVENTS = 0x00000000
+
+const PW_TYPE_INTERFACE_Module = "PipeWire:Interface:Module"
+
+const PW_VERSION_MODULE = 0x00000003
+
+const PW_VERSION_MODULE_EVENTS = 0x00000000
+
+const PW_TYPE_INTERFACE_Node = "PipeWire:Interface:Node"
+
+const PW_VERSION_NODE = 0x00000003
+
+const PW_VERSION_NODE_EVENTS = 0x00000000
+
+const PW_TYPE_INTERFACE_Port = "PipeWire:Interface:Port"
+
+const PW_VERSION_PORT = 0x00000003
+
+const PW_VERSION_PORT_EVENTS = 0x00000000
+
+const PW_VERSION_STREAM_EVENTS = 0x00000002
+
+const PW_VERSION_FILTER_EVENTS = 0x00000001
+
+const PW_VERSION_NDARRAY_FILTER_EVENTS = 0x00000006
+
+const PW_VERSION_NDARRAY_FILTER_CONFIG = 0x00000000
+
+const PW_VERSION_IMPL_MODULE_EVENTS = 0x00000000
+
+const PW_TYPE_INTERFACE_Metadata = "PipeWire:Interface:Metadata"
+
+const PW_VERSION_METADATA = 0x00000003
+
+const PW_VERSION_METADATA_EVENTS = 0x00000000
+
+const PW_TYPE_INTERFACE_Profiler = "PipeWire:Interface:Profiler"
+
+const PW_VERSION_PROFILER = 0x00000003
+
+const PW_VERSION_PROFILER_EVENTS = 0x00000000
+
+const PW_TYPE_INTERFACE_ClientNode = "PipeWire:Interface:ClientNode"
+
+const PW_VERSION_CLIENT_NODE = 0x00000008
+
+const PW_CLIENT_NODE_FACTORY = "client-node-v8"
+
+const SPA_ASYNC_BIT = Cint(1073741824)
 
 end # module

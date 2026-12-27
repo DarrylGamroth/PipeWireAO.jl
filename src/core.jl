@@ -1,5 +1,38 @@
+"""SDK factory name for creating and discovering native client nodes."""
+const CLIENT_NODE_FACTORY = LibPipeWire.PW_CLIENT_NODE_FACTORY
+
+"""SDK factory name for creating links between ports."""
+const LINK_FACTORY = LibPipeWire.PW_LINK_FACTORY
+"""SDK factory name for creating nodes backed by a SPA handle."""
+const SPA_NODE_FACTORY = LibPipeWire.PW_SPA_NODE_FACTORY
+
+"""SDK interface name for Node registry objects."""
+const NODE_INTERFACE = LibPipeWire.PW_TYPE_INTERFACE_Node
+"""SDK interface name for Port registry objects."""
+const PORT_INTERFACE = LibPipeWire.PW_TYPE_INTERFACE_Port
+"""SDK interface name for Device registry objects."""
+const DEVICE_INTERFACE = LibPipeWire.PW_TYPE_INTERFACE_Device
+"""SDK interface name for Link registry objects."""
+const LINK_INTERFACE = LibPipeWire.PW_TYPE_INTERFACE_Link
+"""SDK interface name for Factory registry objects."""
+const FACTORY_INTERFACE = LibPipeWire.PW_TYPE_INTERFACE_Factory
+"""SDK interface name for Module registry objects."""
+const MODULE_INTERFACE = LibPipeWire.PW_TYPE_INTERFACE_Module
+"""SDK interface name for Client registry objects."""
+const CLIENT_INTERFACE = LibPipeWire.PW_TYPE_INTERFACE_Client
+"""SDK interface name for Metadata registry objects."""
+const METADATA_INTERFACE = LibPipeWire.PW_TYPE_INTERFACE_Metadata
+"""SDK interface name for Profiler registry objects."""
+const PROFILER_INTERFACE = LibPipeWire.PW_TYPE_INTERFACE_Profiler
+"""SDK interface name for Core registry objects."""
+const CORE_INTERFACE = LibPipeWire.PW_TYPE_INTERFACE_Core
+"""SDK interface name for Registry registry objects."""
+const REGISTRY_INTERFACE = LibPipeWire.PW_TYPE_INTERFACE_Registry
+"""SDK interface name for ClientNode registry objects."""
+const CLIENT_NODE_INTERFACE = LibPipeWire.PW_TYPE_INTERFACE_ClientNode
+
 const _PW_ID_CORE = UInt32(0)
-const _PW_VERSION_CORE = UInt32(4)
+const _PW_VERSION_CORE = LibPipeWire.PW_VERSION_CORE
 const _NULL_CALLBACK = Ptr{Cvoid}(C_NULL)
 
 function _zero_hook()
@@ -219,7 +252,7 @@ end
 function _context_module_events(::T) where {T<:ContextModule}
     freed = @cfunction(_context_module_freed, Cvoid, (Ref{T},))
     return LibPipeWire.pw_impl_module_events(
-        UInt32(0),
+        LibPipeWire.PW_VERSION_IMPL_MODULE_EVENTS,
         C_NULL,
         freed,
         C_NULL,
@@ -655,7 +688,7 @@ function _core_events(core::T) where {T<:CoreConnection}
         (Ref{T}, UInt32, UInt32, Ptr{LibPipeWire.spa_dict}),
     )
     return LibPipeWire.pw_core_events(
-        UInt32(1),
+        LibPipeWire.PW_VERSION_CORE_EVENTS,
         info,
         done,
         ping,
@@ -1279,7 +1312,7 @@ function _registry_events(::T) where {T<:Registry}
         (Ref{T}, UInt32),
     )
     return LibPipeWire.pw_registry_events(
-        UInt32(0),
+        LibPipeWire.PW_VERSION_REGISTRY_EVENTS,
         global_added,
         global_removed,
     )
@@ -1287,7 +1320,7 @@ end
 
 function Registry(core::CoreConnection)
     core_handle = _retain_registry(core)
-    handle = LibPipeWire.pw_core_get_registry(core_handle, UInt32(3), 0)
+    handle = LibPipeWire.pw_core_get_registry(core_handle, LibPipeWire.PW_VERSION_REGISTRY, 0)
     if handle == C_NULL
         errno = Base.Libc.errno()
         _release_registry(core)

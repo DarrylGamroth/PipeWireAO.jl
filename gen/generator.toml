@@ -7,6 +7,7 @@ export_symbol_prefixes = []
 prologue_file_path = "prologue.jl"
 epilogue_file_path = ""
 output_ignorelist = [
+    "^pw_client_node(_.*)?$",
     "^spa_hook_list_.*$",
     "^spa_pod_parser(_state)?$",
     "^spa_ndarray_choices_validate$",
