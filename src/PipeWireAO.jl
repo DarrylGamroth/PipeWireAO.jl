@@ -27,6 +27,21 @@ export metadata_is_transport_owned, MetadataRecord, metadata_record, set_metadat
     Device,
     DeviceInfo,
     Direction,
+    CLIENT_NODE_FACTORY,
+    LINK_FACTORY,
+    SPA_NODE_FACTORY,
+    NODE_INTERFACE,
+    PORT_INTERFACE,
+    DEVICE_INTERFACE,
+    LINK_INTERFACE,
+    FACTORY_INTERFACE,
+    MODULE_INTERFACE,
+    CLIENT_INTERFACE,
+    METADATA_INTERFACE,
+    PROFILER_INTERFACE,
+    CORE_INTERFACE,
+    REGISTRY_INTERFACE,
+    CLIENT_NODE_INTERFACE,
     Factory,
     FactoryInfo,
     Filter,
@@ -360,17 +375,17 @@ export RDMAPool, export_dmabuf, with_rdma_frame
 include("listeners.jl")
 include("ndarray_exchange.jl")
 
-const _MINIMUM_JLL_VERSION = v"4.0.13+0"
+const _MINIMUM_JLL_VERSION = v"5.0.0+0"
 
 function __init__()
     version = pkgversion(LibPipeWire.PipeWireAO_jll)
-    version >= _MINIMUM_JLL_VERSION || error(
-        "PipeWireAO requires PipeWireAO_jll $_MINIMUM_JLL_VERSION or newer; " *
+    _MINIMUM_JLL_VERSION <= version < v"6.0.0" || error(
+        "PipeWireAO requires PipeWireAO_jll 5.x; " *
         "found $version. Update PipeWireAO_jll and restart Julia.",
     )
     native_version = VersionNumber(unsafe_string(LibPipeWire.pw_get_library_version()))
-    v"4.0.13" <= native_version < v"5.0.0" || error(
-        "PipeWireAO requires native 4.0.13 or newer within 4.x; found $native_version.",
+    v"5.0.0" <= native_version < v"6.0.0" || error(
+        "PipeWireAO requires native 5.0.0 or newer within 5.x; found $native_version.",
     )
 end
 

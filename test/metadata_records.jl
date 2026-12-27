@@ -41,7 +41,7 @@ end
     @test sizeof(n.spa_meta_exposure_timing)==24
     @test sizeof(n.spa_meta_reference_timestamp)==24
     @test sizeof(n.spa_meta_optical_chopping)==8
-    @test sizeof(n.pw_ndarray_filter_buffer)==40
+    @test sizeof(n.pw_ndarray_filter_buffer)==48
     @test fieldnames(n.pw_ndarray_filter_buffer)==(:struct_size,:flags,:data,:size,:capacity,:n_metas,:reserved,:metas)
     @test isbitstype(ReferenceTimestamp) && isbitstype(ExposureTiming)
     @test !isdefined(PipeWireAO,:BufferProperties)

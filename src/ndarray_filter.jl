@@ -265,7 +265,7 @@ callbacks are ordinary Julia callables:
   the processing loop without consuming or publishing a frame. It runs after
   `on_properties` returns while prepared, serialized with `on_process`.
   Stopped requests remain staged until preparation. This callback requires
-  native ndarray filter events version 4; older libraries reject construction.
+  native ndarray filter events version 6; older libraries reject construction.
 
 With `independent_inputs=true`, `on_process` runs when any frame-data input
 arrives. Every declared input remains present in the collection; call
@@ -552,7 +552,7 @@ function _ndarray_filter_events(filter::T) where {T<:NdArrayFilter}
     apply_props = filter.callbacks.on_apply_properties === nothing ? C_NULL :
         @cfunction(_ndarray_filter_apply_properties, Cint, (Ref{T},))
     return LibPipeWire.pw_ndarray_filter_events(
-        UInt32(5),
+        LibPipeWire.PW_VERSION_NDARRAY_FILTER_EVENTS,
         prepare,
         process,
         deactivate,
@@ -689,7 +689,7 @@ function NdArrayFilter(
         config = Ref(
             LibPipeWire.pw_ndarray_filter_config(
                 UInt32(sizeof(LibPipeWire.pw_ndarray_filter_config)),
-                UInt32(0),
+                LibPipeWire.PW_VERSION_NDARRAY_FILTER_CONFIG,
                 pointer(node_name),
                 remote_name === nothing ? C_NULL : pointer(remote_name),
                 UInt32(length(storage.native)),

@@ -1,14 +1,3 @@
-const _NODE_INTERFACE = "PipeWire:Interface:Node"
-const _PORT_INTERFACE = "PipeWire:Interface:Port"
-const _DEVICE_INTERFACE = "PipeWire:Interface:Device"
-const _LINK_INTERFACE = "PipeWire:Interface:Link"
-const _METADATA_INTERFACE = "PipeWire:Interface:Metadata"
-const _FACTORY_INTERFACE = "PipeWire:Interface:Factory"
-const _MODULE_INTERFACE = "PipeWire:Interface:Module"
-const _CLIENT_INTERFACE = "PipeWire:Interface:Client"
-const _PROFILER_INTERFACE = "PipeWire:Interface:Profiler"
-const _OBJECT_INTERFACE_VERSION = UInt32(3)
-
 "The input or output direction of a PipeWire port."
 @enum Direction::UInt32 begin
     DIRECTION_INPUT = LibPipeWire.SPA_DIRECTION_INPUT
@@ -395,17 +384,37 @@ function roundtrip(object::ManagedObject)
     return nothing
 end
 
+_interface_spec(::Type{Node}) =
+    (name=NODE_INTERFACE, version=LibPipeWire.PW_VERSION_NODE)
+_interface_spec(::Type{Port}) =
+    (name=PORT_INTERFACE, version=LibPipeWire.PW_VERSION_PORT)
+_interface_spec(::Type{Device}) =
+    (name=DEVICE_INTERFACE, version=LibPipeWire.PW_VERSION_DEVICE)
+_interface_spec(::Type{Link}) =
+    (name=LINK_INTERFACE, version=LibPipeWire.PW_VERSION_LINK)
+_interface_spec(::Type{Factory}) =
+    (name=FACTORY_INTERFACE, version=LibPipeWire.PW_VERSION_FACTORY)
+_interface_spec(::Type{PipeWireModule}) =
+    (name=MODULE_INTERFACE, version=LibPipeWire.PW_VERSION_MODULE)
+_interface_spec(::Type{Client}) =
+    (name=CLIENT_INTERFACE, version=LibPipeWire.PW_VERSION_CLIENT)
+_interface_spec(::Type{Metadata}) =
+    (name=METADATA_INTERFACE, version=LibPipeWire.PW_VERSION_METADATA)
+_interface_spec(::Type{Profiler}) =
+    (name=PROFILER_INTERFACE, version=LibPipeWire.PW_VERSION_PROFILER)
+
 function _typed_proxy(
     registry::Registry,
     global_object::Global,
-    expected_type::String,
+    object_type::Type,
     version::Integer;
     proxy_callbacks...,
 )
+    expected_type, supported_version = _interface_spec(object_type)
     global_object.type == expected_type || throw(
         ArgumentError("the global does not implement $expected_type"),
     )
-    maximum = min(global_object.version, _OBJECT_INTERFACE_VERSION)
+    maximum = min(global_object.version, supported_version)
     0 <= version <= maximum || throw(
         ArgumentError("the requested interface version exceeds the supported version"),
     )
@@ -616,7 +625,7 @@ function _node_events(::T) where {T<:Node}
         Cvoid,
         (Ref{T}, Cint, UInt32, UInt32, UInt32, Ptr{LibPipeWire.spa_pod}),
     )
-    return LibPipeWire.pw_node_events(UInt32(0), info, param)
+    return LibPipeWire.pw_node_events(LibPipeWire.PW_VERSION_NODE_EVENTS, info, param)
 end
 
 function _port_events(::T) where {T<:Port}
@@ -626,7 +635,7 @@ function _port_events(::T) where {T<:Port}
         Cvoid,
         (Ref{T}, Cint, UInt32, UInt32, UInt32, Ptr{LibPipeWire.spa_pod}),
     )
-    return LibPipeWire.pw_port_events(UInt32(0), info, param)
+    return LibPipeWire.pw_port_events(LibPipeWire.PW_VERSION_PORT_EVENTS, info, param)
 end
 
 function _device_events(::T) where {T<:Device}
@@ -640,12 +649,12 @@ function _device_events(::T) where {T<:Device}
         Cvoid,
         (Ref{T}, Cint, UInt32, UInt32, UInt32, Ptr{LibPipeWire.spa_pod}),
     )
-    return LibPipeWire.pw_device_events(UInt32(0), info, param)
+    return LibPipeWire.pw_device_events(LibPipeWire.PW_VERSION_DEVICE_EVENTS, info, param)
 end
 
 function _link_events(::T) where {T<:Link}
     info = @cfunction(_link_info, Cvoid, (Ref{T}, Ptr{LibPipeWire.pw_link_info}))
-    return LibPipeWire.pw_link_events(UInt32(0), info)
+    return LibPipeWire.pw_link_events(LibPipeWire.PW_VERSION_LINK_EVENTS, info)
 end
 
 function _metadata_events(::T) where {T<:Metadata}
@@ -654,7 +663,7 @@ function _metadata_events(::T) where {T<:Metadata}
         Cint,
         (Ref{T}, UInt32, Cstring, Cstring, Cstring),
     )
-    return LibPipeWire.pw_metadata_events(UInt32(0), property)
+    return LibPipeWire.pw_metadata_events(LibPipeWire.PW_VERSION_METADATA_EVENTS, property)
 end
 
 function _profiler_events(::T) where {T<:Profiler}
@@ -663,7 +672,7 @@ function _profiler_events(::T) where {T<:Profiler}
         Cvoid,
         (Ref{T}, Ptr{LibPipeWire.spa_pod}),
     )
-    return LibPipeWire.pw_profiler_events(UInt32(0), profile)
+    return LibPipeWire.pw_profiler_events(LibPipeWire.PW_VERSION_PROFILER_EVENTS, profile)
 end
 
 function _factory_events(::T) where {T<:Factory}
@@ -672,7 +681,7 @@ function _factory_events(::T) where {T<:Factory}
         Cvoid,
         (Ref{T}, Ptr{LibPipeWire.pw_factory_info}),
     )
-    return LibPipeWire.pw_factory_events(UInt32(0), info)
+    return LibPipeWire.pw_factory_events(LibPipeWire.PW_VERSION_FACTORY_EVENTS, info)
 end
 
 function _module_events(::T) where {T<:PipeWireModule}
@@ -681,7 +690,7 @@ function _module_events(::T) where {T<:PipeWireModule}
         Cvoid,
         (Ref{T}, Ptr{LibPipeWire.pw_module_info}),
     )
-    return LibPipeWire.pw_module_events(UInt32(0), info)
+    return LibPipeWire.pw_module_events(LibPipeWire.PW_VERSION_MODULE_EVENTS, info)
 end
 
 function _client_events(::T) where {T<:Client}
@@ -695,7 +704,7 @@ function _client_events(::T) where {T<:Client}
         Cvoid,
         (Ref{T}, UInt32, UInt32, Ptr{LibPipeWire.pw_permission}),
     )
-    return LibPipeWire.pw_client_events(UInt32(0), info, permissions)
+    return LibPipeWire.pw_client_events(LibPipeWire.PW_VERSION_CLIENT_EVENTS, info, permissions)
 end
 
 function _proxy_callback_keywords(on_bound, on_removed, on_done, on_error, on_bound_properties)
@@ -873,7 +882,7 @@ function Base.bind(
     registry::Registry,
     global_object::Global,
     ::Type{Node};
-    version::Integer=min(global_object.version, _OBJECT_INTERFACE_VERSION),
+    version::Integer=min(global_object.version, _interface_spec(Node).version),
     on_info=nothing,
     on_param=nothing,
     on_bound=nothing,
@@ -883,7 +892,7 @@ function Base.bind(
     on_bound_properties=nothing,
 )
     proxy_callbacks = _proxy_callback_keywords(on_bound, on_removed, on_done, on_error, on_bound_properties)
-    proxy = _typed_proxy(registry, global_object, _NODE_INTERFACE, version; proxy_callbacks...)
+    proxy = _typed_proxy(registry, global_object, Node, version; proxy_callbacks...)
     return _attach_node(proxy, on_info, on_param)
 end
 
@@ -898,7 +907,7 @@ function Base.bind(
     registry::Registry,
     global_object::Global,
     ::Type{Port};
-    version::Integer=min(global_object.version, _OBJECT_INTERFACE_VERSION),
+    version::Integer=min(global_object.version, _interface_spec(Port).version),
     on_info=nothing,
     on_param=nothing,
     on_bound=nothing,
@@ -908,7 +917,7 @@ function Base.bind(
     on_bound_properties=nothing,
 )
     proxy_callbacks = _proxy_callback_keywords(on_bound, on_removed, on_done, on_error, on_bound_properties)
-    proxy = _typed_proxy(registry, global_object, _PORT_INTERFACE, version; proxy_callbacks...)
+    proxy = _typed_proxy(registry, global_object, Port, version; proxy_callbacks...)
     return _attach_port(proxy, on_info, on_param)
 end
 
@@ -922,7 +931,7 @@ function Base.bind(
     registry::Registry,
     global_object::Global,
     ::Type{Device};
-    version::Integer=min(global_object.version, _OBJECT_INTERFACE_VERSION),
+    version::Integer=min(global_object.version, _interface_spec(Device).version),
     on_info=nothing,
     on_param=nothing,
     on_bound=nothing,
@@ -932,7 +941,7 @@ function Base.bind(
     on_bound_properties=nothing,
 )
     proxy_callbacks = _proxy_callback_keywords(on_bound, on_removed, on_done, on_error, on_bound_properties)
-    proxy = _typed_proxy(registry, global_object, _DEVICE_INTERFACE, version; proxy_callbacks...)
+    proxy = _typed_proxy(registry, global_object, Device, version; proxy_callbacks...)
     return _attach_device(proxy, on_info, on_param)
 end
 
@@ -946,7 +955,7 @@ function Base.bind(
     registry::Registry,
     global_object::Global,
     ::Type{Link};
-    version::Integer=min(global_object.version, _OBJECT_INTERFACE_VERSION),
+    version::Integer=min(global_object.version, _interface_spec(Link).version),
     on_info=nothing,
     on_bound=nothing,
     on_removed=nothing,
@@ -955,7 +964,7 @@ function Base.bind(
     on_bound_properties=nothing,
 )
     proxy_callbacks = _proxy_callback_keywords(on_bound, on_removed, on_done, on_error, on_bound_properties)
-    proxy = _typed_proxy(registry, global_object, _LINK_INTERFACE, version; proxy_callbacks...)
+    proxy = _typed_proxy(registry, global_object, Link, version; proxy_callbacks...)
     return _attach_link(proxy, on_info)
 end
 
@@ -968,7 +977,7 @@ function Base.bind(
     registry::Registry,
     global_object::Global,
     ::Type{Factory};
-    version::Integer=min(global_object.version, _OBJECT_INTERFACE_VERSION),
+    version::Integer=min(global_object.version, _interface_spec(Factory).version),
     on_info=nothing,
     on_bound=nothing,
     on_removed=nothing,
@@ -977,7 +986,7 @@ function Base.bind(
     on_bound_properties=nothing,
 )
     proxy_callbacks = _proxy_callback_keywords(on_bound, on_removed, on_done, on_error, on_bound_properties)
-    proxy = _typed_proxy(registry, global_object, _FACTORY_INTERFACE, version; proxy_callbacks...)
+    proxy = _typed_proxy(registry, global_object, Factory, version; proxy_callbacks...)
     return _attach_factory(proxy, on_info)
 end
 
@@ -990,7 +999,7 @@ function Base.bind(
     registry::Registry,
     global_object::Global,
     ::Type{PipeWireModule};
-    version::Integer=min(global_object.version, _OBJECT_INTERFACE_VERSION),
+    version::Integer=min(global_object.version, _interface_spec(PipeWireModule).version),
     on_info=nothing,
     on_bound=nothing,
     on_removed=nothing,
@@ -999,7 +1008,7 @@ function Base.bind(
     on_bound_properties=nothing,
 )
     proxy_callbacks = _proxy_callback_keywords(on_bound, on_removed, on_done, on_error, on_bound_properties)
-    proxy = _typed_proxy(registry, global_object, _MODULE_INTERFACE, version; proxy_callbacks...)
+    proxy = _typed_proxy(registry, global_object, PipeWireModule, version; proxy_callbacks...)
     return _attach_module(proxy, on_info)
 end
 
@@ -1013,7 +1022,7 @@ function Base.bind(
     registry::Registry,
     global_object::Global,
     ::Type{Client};
-    version::Integer=min(global_object.version, _OBJECT_INTERFACE_VERSION),
+    version::Integer=min(global_object.version, _interface_spec(Client).version),
     on_info=nothing,
     on_permissions=nothing,
     on_bound=nothing,
@@ -1023,7 +1032,7 @@ function Base.bind(
     on_bound_properties=nothing,
 )
     proxy_callbacks = _proxy_callback_keywords(on_bound, on_removed, on_done, on_error, on_bound_properties)
-    proxy = _typed_proxy(registry, global_object, _CLIENT_INTERFACE, version; proxy_callbacks...)
+    proxy = _typed_proxy(registry, global_object, Client, version; proxy_callbacks...)
     return _attach_client(proxy, on_info, on_permissions)
 end
 
@@ -1133,7 +1142,7 @@ function Base.bind(
     registry::Registry,
     global_object::Global,
     ::Type{Metadata};
-    version::Integer=min(global_object.version, _OBJECT_INTERFACE_VERSION),
+    version::Integer=min(global_object.version, _interface_spec(Metadata).version),
     on_property=nothing,
     on_bound=nothing,
     on_removed=nothing,
@@ -1142,7 +1151,7 @@ function Base.bind(
     on_bound_properties=nothing,
 )
     proxy_callbacks = _proxy_callback_keywords(on_bound, on_removed, on_done, on_error, on_bound_properties)
-    proxy = _typed_proxy(registry, global_object, _METADATA_INTERFACE, version; proxy_callbacks...)
+    proxy = _typed_proxy(registry, global_object, Metadata, version; proxy_callbacks...)
     return _attach_metadata(proxy, on_property)
 end
 
@@ -1156,7 +1165,7 @@ function Base.bind(
     registry::Registry,
     global_object::Global,
     ::Type{Profiler};
-    version::Integer=min(global_object.version, _OBJECT_INTERFACE_VERSION),
+    version::Integer=min(global_object.version, _interface_spec(Profiler).version),
     on_profile=nothing,
     on_bound=nothing,
     on_removed=nothing,
@@ -1178,7 +1187,7 @@ function Base.bind(
     proxy = _typed_proxy(
         registry,
         global_object,
-        _PROFILER_INTERFACE,
+        Profiler,
         version;
         proxy_callbacks...,
     )
@@ -1199,7 +1208,7 @@ function create_object(
     core::CoreConnection,
     factory_name::AbstractString,
     ::Type{Node};
-    version::Integer=_OBJECT_INTERFACE_VERSION,
+    version::Integer=_interface_spec(Node).version,
     properties=nothing,
     on_info=nothing,
     on_param=nothing,
@@ -1210,7 +1219,7 @@ function create_object(
     on_bound_properties=nothing,
 )
     proxy_callbacks = _proxy_callback_keywords(on_bound, on_removed, on_done, on_error, on_bound_properties)
-    proxy = create_object(core, factory_name, _NODE_INTERFACE; version, properties, proxy_callbacks...)
+    proxy = create_object(core, factory_name, NODE_INTERFACE; version, properties, proxy_callbacks...)
     return _attach_node(proxy, on_info, on_param)
 end
 
@@ -1218,7 +1227,7 @@ function create_object(
     core::CoreConnection,
     factory_name::AbstractString,
     ::Type{Port};
-    version::Integer=_OBJECT_INTERFACE_VERSION,
+    version::Integer=_interface_spec(Port).version,
     properties=nothing,
     on_info=nothing,
     on_param=nothing,
@@ -1229,7 +1238,7 @@ function create_object(
     on_bound_properties=nothing,
 )
     proxy_callbacks = _proxy_callback_keywords(on_bound, on_removed, on_done, on_error, on_bound_properties)
-    proxy = create_object(core, factory_name, _PORT_INTERFACE; version, properties, proxy_callbacks...)
+    proxy = create_object(core, factory_name, PORT_INTERFACE; version, properties, proxy_callbacks...)
     return _attach_port(proxy, on_info, on_param)
 end
 
@@ -1237,7 +1246,7 @@ function create_object(
     core::CoreConnection,
     factory_name::AbstractString,
     ::Type{Device};
-    version::Integer=_OBJECT_INTERFACE_VERSION,
+    version::Integer=_interface_spec(Device).version,
     properties=nothing,
     on_info=nothing,
     on_param=nothing,
@@ -1248,7 +1257,7 @@ function create_object(
     on_bound_properties=nothing,
 )
     proxy_callbacks = _proxy_callback_keywords(on_bound, on_removed, on_done, on_error, on_bound_properties)
-    proxy = create_object(core, factory_name, _DEVICE_INTERFACE; version, properties, proxy_callbacks...)
+    proxy = create_object(core, factory_name, DEVICE_INTERFACE; version, properties, proxy_callbacks...)
     return _attach_device(proxy, on_info, on_param)
 end
 
@@ -1256,7 +1265,7 @@ function create_object(
     core::CoreConnection,
     factory_name::AbstractString,
     ::Type{Link};
-    version::Integer=_OBJECT_INTERFACE_VERSION,
+    version::Integer=_interface_spec(Link).version,
     properties=nothing,
     on_info=nothing,
     on_bound=nothing,
@@ -1266,7 +1275,7 @@ function create_object(
     on_bound_properties=nothing,
 )
     proxy_callbacks = _proxy_callback_keywords(on_bound, on_removed, on_done, on_error, on_bound_properties)
-    proxy = create_object(core, factory_name, _LINK_INTERFACE; version, properties, proxy_callbacks...)
+    proxy = create_object(core, factory_name, LINK_INTERFACE; version, properties, proxy_callbacks...)
     return _attach_link(proxy, on_info)
 end
 
@@ -1274,7 +1283,7 @@ function create_object(
     core::CoreConnection,
     factory_name::AbstractString,
     ::Type{Metadata};
-    version::Integer=_OBJECT_INTERFACE_VERSION,
+    version::Integer=_interface_spec(Metadata).version,
     properties=nothing,
     on_property=nothing,
     on_bound=nothing,
@@ -1284,7 +1293,7 @@ function create_object(
     on_bound_properties=nothing,
 )
     proxy_callbacks = _proxy_callback_keywords(on_bound, on_removed, on_done, on_error, on_bound_properties)
-    proxy = create_object(core, factory_name, _METADATA_INTERFACE; version, properties, proxy_callbacks...)
+    proxy = create_object(core, factory_name, METADATA_INTERFACE; version, properties, proxy_callbacks...)
     return _attach_metadata(proxy, on_property)
 end
 
@@ -1325,6 +1334,10 @@ function subscribe_params!(object::Device, ids)
     return object
 end
 
+# Negative results have already been rejected by _check_result.
+_param_sequence(requested::Cint, result::Cint) =
+    iszero(result & LibPipeWire.SPA_ASYNC_BIT) ? requested : result
+
 function _enum_params(function_name::Symbol, call, object, object_type, id, sequence, start, count, filter)
     sequence isa Integer && typemin(Cint) <= sequence <= typemax(Cint) || throw(ArgumentError("sequence is outside Cint range"))
     filter_pointer = filter === nothing ? Ptr{LibPipeWire.spa_pod}(C_NULL) : _pod_pointer(filter)
@@ -1339,7 +1352,7 @@ function _enum_params(function_name::Symbol, call, object, object_type, id, sequ
         )
     end
     _check_result(function_name, result)
-    return result
+    return _param_sequence(Cint(sequence), result)
 end
 
 """
@@ -1348,9 +1361,9 @@ end
 
 Request parameter enumeration on a node, port, or device. Results arrive
 through the object's `on_param` callback. Return `object`. When `sequence_out`
-is a `Ref{Cint}`, store the actual native asynchronous sequence there after a
-successful request. The native protocol can replace the requested `sequence`;
-use this returned value to correlate parameter callbacks. Failure leaves the
+is a `Ref{Cint}`, store the callback sequence there after a successful
+request. Synchronous methods keep the caller's `sequence`. The native
+protocol can replace it with an encoded asynchronous token. Failure leaves the
 reference unchanged. A core synchronization barrier can fence the collected
 results; this function does not wait for them or aggregate them.
 """
@@ -1394,12 +1407,15 @@ function set_param!(object::Union{Node,Device}, id::Integer, param::Pod; flags::
 end
 
 """
-    send_command!(node, command)
+    send_command!(object::Union{Node,Device}, command)
 
-Send an owned SPA command POD to a node and return the node.
+Submit a SPA command to a node or device and return the object. Device commands
+require a version 4 or newer device binding. Successful submission does not
+confirm that the peer executed the command.
 """
 function send_command!(object::Node, command::Pod)
-    pod_value(SPA.Command, command)
+    pod_value(SPA.Command, command).object.type == LibPipeWire.SPA_TYPE_COMMAND_Node ||
+        throw(ArgumentError("expected a SPA node command"))
     result = GC.@preserve command _with_object_handle(object, LibPipeWire.pw_node) do handle
         LibPipeWire.pw_node_send_command(
             handle,
@@ -1410,7 +1426,23 @@ function send_command!(object::Node, command::Pod)
     return object
 end
 
-send_command!(object::Node, command::SPA.Command) = send_command!(object, Pod(command))
+function send_command!(object::Device, command::Pod)
+    pod_value(SPA.Command, command).object.type == LibPipeWire.SPA_TYPE_COMMAND_Device ||
+        throw(ArgumentError("expected a SPA device command"))
+    object.proxy.version >= 4 ||
+        throw(ArgumentError("device commands require device interface version 4 or newer"))
+    result = GC.@preserve command _with_object_handle(object, LibPipeWire.pw_device) do handle
+        LibPipeWire.pw_device_send_command(
+            handle,
+            Ptr{LibPipeWire.spa_command}(_pod_pointer(command)),
+        )
+    end
+    _check_result(:pw_device_send_command, result)
+    return object
+end
+
+send_command!(object::Union{Node,Device}, command::SPA.Command) =
+    send_command!(object, Pod(command))
 
 function _metadata_string(value, kind)
     value === nothing && return nothing

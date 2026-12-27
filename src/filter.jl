@@ -387,7 +387,7 @@ function _filter_events(::T) where {T<:Filter}
         (Ref{T}, Ptr{LibPipeWire.spa_command}),
     )
     return LibPipeWire.pw_filter_events(
-        UInt32(1),
+        LibPipeWire.PW_VERSION_FILTER_EVENTS,
         _NULL_CALLBACK,
         state_changed,
         io_changed,

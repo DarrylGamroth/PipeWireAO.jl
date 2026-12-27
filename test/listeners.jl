@@ -422,6 +422,8 @@ end
         on_bound_properties=(proxy, id, properties) ->
             push!(proxy_properties, (id, properties)),
     )
+    events = getfield(proxy_listener, :events)[]
+    @test events.version == PipeWireAO.LibPipeWire.PW_VERSION_PROXY_EVENTS
     invoke_listener_bound(proxy_listener, factory_global.id)
     invoke_listener_proxy_events(proxy_listener)
     @test bound[] == factory_global.id

@@ -355,7 +355,7 @@ end
 
 function _listener_core_events(::T) where {T<:ManagedListener{<:CoreConnection}}
     return LibPipeWire.pw_core_events(
-        UInt32(1),
+        LibPipeWire.PW_VERSION_CORE_EVENTS,
         @cfunction(_listener_core_info, Cvoid, (Ref{T}, Ptr{LibPipeWire.pw_core_info})),
         @cfunction(_listener_core_done, Cvoid, (Ref{T}, UInt32, Cint)),
         @cfunction(_listener_core_ping, Cvoid, (Ref{T}, UInt32, Cint)),
@@ -459,7 +459,7 @@ end
 
 function _listener_registry_events(::T) where {T<:ManagedListener{<:Registry}}
     return LibPipeWire.pw_registry_events(
-        UInt32(0),
+        LibPipeWire.PW_VERSION_REGISTRY_EVENTS,
         @cfunction(
             _listener_registry_global,
             Cvoid,
@@ -572,7 +572,7 @@ end
 
 function _listener_proxy_events(::T) where {T<:ManagedListener{<:Proxy}}
     return LibPipeWire.pw_proxy_events(
-        UInt32(0),
+        LibPipeWire.PW_VERSION_PROXY_EVENTS,
         @cfunction(_listener_proxy_destroyed, Cvoid, (Ref{T},)),
         @cfunction(_listener_proxy_bound, Cvoid, (Ref{T}, UInt32)),
         @cfunction(_listener_proxy_removed, Cvoid, (Ref{T},)),
@@ -761,7 +761,7 @@ end
 
 function _listener_node_events(::T) where {T<:ManagedListener{<:Node}}
     return LibPipeWire.pw_node_events(
-        UInt32(0),
+        LibPipeWire.PW_VERSION_NODE_EVENTS,
         @cfunction(_listener_node_info, Cvoid, (Ref{T}, Ptr{LibPipeWire.pw_node_info})),
         @cfunction(
             _listener_object_param,
@@ -774,7 +774,7 @@ end
 
 function _listener_port_events(::T) where {T<:ManagedListener{<:Port}}
     return LibPipeWire.pw_port_events(
-        UInt32(0),
+        LibPipeWire.PW_VERSION_PORT_EVENTS,
         @cfunction(_listener_port_info, Cvoid, (Ref{T}, Ptr{LibPipeWire.pw_port_info})),
         @cfunction(
             _listener_object_param,
@@ -787,7 +787,7 @@ end
 
 function _listener_device_events(::T) where {T<:ManagedListener{<:Device}}
     return LibPipeWire.pw_device_events(
-        UInt32(0),
+        LibPipeWire.PW_VERSION_DEVICE_EVENTS,
         @cfunction(
             _listener_device_info,
             Cvoid,
@@ -804,7 +804,7 @@ end
 
 function _listener_link_events(::T) where {T<:ManagedListener{<:Link}}
     return LibPipeWire.pw_link_events(
-        UInt32(0),
+        LibPipeWire.PW_VERSION_LINK_EVENTS,
         @cfunction(_listener_link_info, Cvoid, (Ref{T}, Ptr{LibPipeWire.pw_link_info})),
     )
 end
@@ -812,7 +812,7 @@ end
 
 function _listener_factory_events(::T) where {T<:ManagedListener{<:Factory}}
     return LibPipeWire.pw_factory_events(
-        UInt32(0),
+        LibPipeWire.PW_VERSION_FACTORY_EVENTS,
         @cfunction(
             _listener_factory_info,
             Cvoid,
@@ -824,7 +824,7 @@ end
 
 function _listener_module_events(::T) where {T<:ManagedListener{<:PipeWireModule}}
     return LibPipeWire.pw_module_events(
-        UInt32(0),
+        LibPipeWire.PW_VERSION_MODULE_EVENTS,
         @cfunction(
             _listener_pipewiremodule_info,
             Cvoid,
@@ -836,7 +836,7 @@ end
 
 function _listener_client_events(::T) where {T<:ManagedListener{<:Client}}
     return LibPipeWire.pw_client_events(
-        UInt32(0),
+        LibPipeWire.PW_VERSION_CLIENT_EVENTS,
         @cfunction(
             _listener_client_info,
             Cvoid,
@@ -853,7 +853,7 @@ end
 
 function _listener_metadata_events(::T) where {T<:ManagedListener{<:Metadata}}
     return LibPipeWire.pw_metadata_events(
-        UInt32(0),
+        LibPipeWire.PW_VERSION_METADATA_EVENTS,
         @cfunction(
             _listener_metadata_property,
             Cint,
@@ -865,7 +865,7 @@ end
 
 function _listener_profiler_events(::T) where {T<:ManagedListener{<:Profiler}}
     return LibPipeWire.pw_profiler_events(
-        UInt32(0),
+        LibPipeWire.PW_VERSION_PROFILER_EVENTS,
         @cfunction(
             _listener_profiler_profile,
             Cvoid,
@@ -1314,7 +1314,7 @@ end
 
 function _listener_stream_events(::T) where {T<:ManagedListener{<:Stream}}
     return LibPipeWire.pw_stream_events(
-        UInt32(2),
+        LibPipeWire.PW_VERSION_STREAM_EVENTS,
         @cfunction(_listener_stream_destroy, Cvoid, (Ref{T},)),
         @cfunction(
             _listener_stream_state_changed,
@@ -1553,7 +1553,7 @@ end
 
 function _listener_filter_events(::T) where {T<:ManagedListener{<:Filter}}
     return LibPipeWire.pw_filter_events(
-        UInt32(1),
+        LibPipeWire.PW_VERSION_FILTER_EVENTS,
         @cfunction(_listener_filter_destroy, Cvoid, (Ref{T},)),
         @cfunction(
             _listener_filter_state_changed,

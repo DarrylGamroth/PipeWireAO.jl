@@ -12,7 +12,7 @@ mutable struct RDMAPool
     active::Bool
 
     function RDMAPool(capacities)
-        sizes = collect(UInt32, capacities)
+        sizes = collect(UInt64, capacities)
         2 <= length(sizes) <= 4096 || throw(ArgumentError("expected 2 to 4096 slots"))
         ports = Vector{LibPipeWire.pw_rdma_port}(undef, length(sizes))
         handle = Ref{Ptr{LibPipeWire.pw_rdma_pool}}(C_NULL)
@@ -106,6 +106,6 @@ end
 """Submit a device copy between disjoint, valid loans held through stream completion."""
 function unsafe_rdma_copy!(stream::UInt64, dst::UInt64, src::UInt64, bytes::Integer)
     _check_result(:pw_rdma_device_copy,
-        LibPipeWire.pw_rdma_device_copy(stream, dst, src, UInt32(bytes)))
+        LibPipeWire.pw_rdma_device_copy(stream, dst, src, UInt64(bytes)))
     return nothing
 end

@@ -64,9 +64,19 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: DarrylGamroth/PipeWireAO
-          ref: 4b9ab5c85f3146bdafc8f9f10915f89321582cc2
+          ref: 337bd2bb1623747af6822b1d9c7844525a6b12fe
           path: native
           persist-credentials: false
+      - name: Verify device command versions and delivery on a private core
+        run: |
+          sdk=$(julia --startup-file=no --project=. -e 'using PipeWireAO_jll; print(PipeWireAO_jll.artifact_dir)')
+          export PKG_CONFIG_PATH="$sdk/lib/pkgconfig"
+          export PIPEWIREAO_TEST_DEVICE_DIR="$RUNNER_TEMP/binding-device"
+          mkdir -p "$PIPEWIREAO_TEST_DEVICE_DIR"
+          cc -std=gnu11 -fPIC -shared native/src/tests/module-binding-device.c \
+            $(pkg-config --cflags --libs libpipewire-ao-5.0) \
+            -o "$PIPEWIREAO_TEST_DEVICE_DIR/libpipewire-module-binding-device.so"
+          julia --startup-file=no --project=. --threads=2 --code-coverage=user test/device_commands_private_core.jl
       - name: Exercise RDMA bindings with the native CPU driver double
         run: |
           sudo apt-get update
@@ -79,8 +89,8 @@ jobs:
           cc -D_GNU_SOURCE $CFLAGS -fPIC -c native/src/tests/rdma-test-driver.c -o "$RUNNER_TEMP/driver.o"
           ar rcs "$RUNNER_TEMP/libcuda.a" "$RUNNER_TEMP/driver.o"
           LDFLAGS="-L$RUNNER_TEMP" meson setup build native -Dgpudirect=true -Dauto_features=disabled -Dflatpak=disabled -Dbuildtype=release
-          meson compile -C build pipewire-ao-0.3
-          printf '[PipeWireAO_jll]\nlibpipewire_ao_path = "%s"\n' "$PWD/build/src/pipewire/libpipewire-ao-0.3.so.0" > LocalPreferences.toml
+          meson compile -C build pipewire-ao-5.0
+          printf '[PipeWireAO_jll]\nlibpipewire_ao_path = "%s"\n' "$PWD/build/src/pipewire/libpipewire-ao-5.0.so.5" > LocalPreferences.toml
           julia --startup-file=no --project=. --code-coverage=user test/rdma.jl
       - uses: julia-actions/julia-processcoverage@v1
         with:

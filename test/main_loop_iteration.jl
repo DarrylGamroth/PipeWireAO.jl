@@ -113,10 +113,10 @@ end
                 params=(ndarray_format(format; schema="test.enumeration/1"),))
             connect!(filter; flags=FILTER_INACTIVE, params=initial)
             @test pump_until(loop) do
-                !isempty(find_globals(registry; interface="PipeWire:Interface:Node",
+                !isempty(find_globals(registry; interface=NODE_INTERFACE,
                     properties=("node.name" => "test.enumeration.sequence",)))
             end
-            global_node = only(find_globals(registry; interface="PipeWire:Interface:Node",
+            global_node = only(find_globals(registry; interface=NODE_INTERFACE,
                 properties=("node.name" => "test.enumeration.sequence",)))
             node = bind(registry, global_node, Node;
                 on_param=(_node, sequence, id, _index, _next, pod) -> begin
@@ -124,10 +124,10 @@ end
                     nothing
                 end)
             @test pump_until(loop) do
-                !isempty(find_globals(registry; interface="PipeWire:Interface:Port",
+                !isempty(find_globals(registry; interface=PORT_INTERFACE,
                     properties=("node.id" => string(global_node.id),)))
             end
-            global_port = only(find_globals(registry; interface="PipeWire:Interface:Port",
+            global_port = only(find_globals(registry; interface=PORT_INTERFACE,
                 properties=("node.id" => string(global_node.id),)))
             port = bind(registry, global_port, Port;
                 on_param=(_port, sequence, id, _index, _next, pod) -> begin
@@ -145,6 +145,10 @@ end
                 sequence_out=second_sequence) === node
             @test enum_params!(port, SPA.PARAM_ENUM_FORMAT; sequence=123456,
                 sequence_out=port_sequence) === port
+            # A synchronous implementation returns status and echoes the caller's
+            # sequence. Native replies carry their own encoded async token.
+            @test PipeWireAO._param_sequence(Cint(123456), Cint(0)) == 123456
+            @test PipeWireAO._param_sequence(Cint(123456), Cint(7)) == 123456
             @test first_sequence[] != second_sequence[]
             @test first_sequence[] != 123456 && second_sequence[] != 123456
             @test port_sequence[] != 123456
@@ -159,6 +163,19 @@ end
             @test !isempty(format_records)
             @test all(record -> record[1] == port_sequence[] &&
                 record[2] == SPA.PARAM_ENUM_FORMAT, format_records)
+            if haskey(ENV, "PIPEWIREAO_TEST_RUST_REGISTRY")
+                tests = ENV["PIPEWIREAO_TEST_RUST_REGISTRY"]
+                cmd = `$tests --ignored --exact enumeration_sequences`
+                test = addenv(cmd, "PIPEWIREAO_TEST_REMOTE" => remote)
+                peer = run(pipeline(test; stdout=stdout, stderr=stderr); wait=false)
+                try
+                    @test pump_until(() -> process_exited(peer), loop; timeout=10.0)
+                finally
+                    process_exited(peer) || kill(peer)
+                    wait(peer)
+                end
+                @test success(peer)
+            end
             @test enum_params!(node, SPA.PARAM_PROPS) === node
             failure_sequence = Ref(Cint(-77))
             @test_throws ArgumentError enum_params!(node, SPA.PARAM_PROPS;

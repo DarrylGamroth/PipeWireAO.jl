@@ -1,5 +1,6 @@
 include("native_sdk.jl")
 using PipeWireAO, Test
+using Profile: Allocs
 include("private_core.jl")
 
 function properties_link(core, registry, source, sink)
@@ -11,7 +12,7 @@ function properties_link(core, registry, source, sink)
     end == :ok || error("properties stream ports did not appear")
     output, input = only(ports("out", source)), only(ports("in", sink))
     return with_thread_loop_lock(main_loop(core)) do _
-        create_object(core, "link-factory", Link; properties=Dict(
+        create_object(core, LINK_FACTORY, Link; properties=Dict(
             "link.output.node" => string(node_id(source)), "link.output.port" => string(output.id),
             "link.input.node" => string(node_id(sink)), "link.input.port" => string(input.id),
             "object.linger" => "false",
@@ -19,7 +20,21 @@ function properties_link(core, registry, source, sink)
     end
 end
 
-function metadata_callback_copy!(input, output)
+# The producer and sink also run during this check. Isolate the callback task
+# using the same allocation measurement as the HIL command receiver.
+function callback_bytes(f::F, args::Vararg{Any,N}) where {F,N}
+    task = pointer_from_objref(current_task())
+    Allocs.clear()
+    try
+        Allocs.@profile sample_rate=1.0 f(args...)
+        return sum(a.size for a in Allocs.fetch().allocs if a.task == task; init=0)
+    finally
+        Allocs.clear()
+    end
+end
+
+function metadata_callback_copy!(inputs, outputs)
+    input, output = inputs[1], outputs[1]
     properties = metadata_records(input)
     properties isa MetadataRecords{false} || error("input records must be read-only")
     metadata_record(properties, UInt32(0x900)) === nothing && error("required metadata is missing")
@@ -31,6 +46,8 @@ end
 @testset "private-core independent metadata through an ndarray callback" begin
     Threads.nthreads(:default)>=2 && Threads.nthreads(:interactive)>=1 ||
         error("blocking native filter fixture requires --threads=2,1 or more")
+    probe = Ref(UInt8[])
+    @test callback_bytes(slot -> slot[] = zeros(UInt8, 256), probe) >= 256
     with_array_exchange_private_core() do remote
         loop = ThreadLoop("test.buffer.properties")
         context, core, registry = with_thread_loop_lock(loop) do _
@@ -46,13 +63,21 @@ end
         received = Tuple{UInt64,Union{Nothing,OpticalClassification},AcquisitionTriggerState,Int64,Union{Nothing,ReferenceTimestamp}}[]
         source_buffer, sink_buffer = StreamBuffer(), StreamBuffer()
         callback_allocations = Threads.Atomic{Int}(-1)
-        format = NdArrayFormat(NdArray.U8, (4,); layout=NdArray.ROW_MAJOR)
-        layouts=(MetadataRequirement(SPA.META_REFERENCE_TIMESTAMP),MetadataRequirement(SPA.META_OPTICAL_CHOPPING),MetadataRequirement(SPA.META_ELECTRICAL_TRIGGER;required=true),MetadataRequirement(0x900,8;required=true))
-        buffer_parameters = (Pod(buffers_param(buffers=2, blocks=1, size=4)),
+        format = NdArrayFormat(NdArray.U8, (2, 3); layout=NdArray.ROW_MAJOR)
+        negotiated = Ref{typeof(format)}()
+        domain = AcquisitionDomain(ntuple(i -> UInt8(i), ACQUISITION_DOMAIN_SIZE))
+        generation = UInt64(1) << 32
+        observed = Tuple{BufferChunk,NTuple{6,UInt8},AcquisitionIdentity}[]
+        layouts=(MetadataRequirement(SPA.META_ACQUISITION_IDENTITY; required=true),
+            MetadataRequirement(SPA.META_REFERENCE_TIMESTAMP),MetadataRequirement(SPA.META_OPTICAL_CHOPPING),MetadataRequirement(SPA.META_ELECTRICAL_TRIGGER;required=true),MetadataRequirement(0x900,8;required=true))
+        buffer_parameters = (Pod(buffers_param(buffers=2, blocks=1, size=6)),
             Pod(header_metadata_param()),
             (Pod(metadata_param(r)) for r in layouts)...)
         function parameter_changed(stream, id, parameter)
-            id == SPA.PARAM_FORMAT && parameter !== nothing && update_params!(stream, buffer_parameters)
+            if id == SPA.PARAM_FORMAT && parameter !== nothing
+                stream === sink && (negotiated[] = NdArrayFormat(parameter; expected_rank=2))
+                update_params!(stream, buffer_parameters)
+            end
             return nothing
         end
         function produce(stream)
@@ -61,12 +86,18 @@ end
             queued = false
             try
                 data = buffer_data(source_buffer)
-                fill!(buffer_memory(data, 4), UInt8(sequence[]))
-                set_chunk!(data; size=4, stride=1)
-                set_buffer_size!(source_buffer, 4)
+                payload = buffer_memory(data, 6)
+                for i in 1:6
+                    payload[i] = UInt8(10 * sequence[] + i)
+                end
+                set_chunk!(data; size=6, stride=3)
+                set_buffer_size!(source_buffer, 6)
                 initialize_metadata!(source_buffer)
                 set_buffer_header!(source_buffer, BufferHeader(0, 0, Int64(sequence[]), 0, sequence[]))
                 properties = writable_metadata_records(source_buffer)
+                set_acquisition_identity!(properties, AcquisitionIdentity(
+                    domain, generation + sequence[], sequence[],
+                ))
                 expected[] === nothing || set_optical_classification!(properties, expected[])
                 isodd(sequence[]) && set_reference_timestamp!(properties,ReferenceTimestamp(typemax(UInt64)-sequence[];clock=METADATA_CLOCK_MODEL,duration_nanoseconds=0))
                 set_trigger_classification!(properties, ACQUISITION_TRIGGER_LOW)
@@ -87,6 +118,10 @@ end
                 metadata_records_valid(properties) || error("received malformed properties")
                 opaque = metadata_bytes(something(metadata_record(properties,UInt32(0x900))))
                 opaque_value = sum(UInt64(byte) << (8*(i-1)) for (i,byte) in enumerate(opaque))
+                data = buffer_data(sink_buffer)
+                payload = bytes(data)
+                push!(observed, (chunk_info(data), ntuple(i -> payload[i], 6),
+                    something(acquisition_identity(properties))))
                 push!(received, (buffer_header(sink_buffer).sequence,
                     optical_classification(properties),
                     something(trigger_classification(properties)),
@@ -127,9 +162,11 @@ end
                     )
                     native_filter = NdArrayFilter("test.properties.filter", ports; remote,
                         on_process=(filter, inputs, outputs) -> begin
-                            metadata_callback_copy!(inputs[1], outputs[1])
+                            metadata_callback_copy!(inputs, outputs)
                             if callback_allocations[] < 0
-                                callback_allocations[] = @allocated metadata_callback_copy!(inputs[1], outputs[1])
+                                callback_allocations[] = callback_bytes(
+                                    metadata_callback_copy!, inputs, outputs,
+                                )
                             end
                             nothing
                         end)
@@ -173,6 +210,12 @@ end
                 completed == :ok || error("properties deadline: pending=$(pending[]), source=$(stream_state(source)), sink=$(stream_state(sink)), filter=$(filter_state(filter)), failure=$(last_error(filter)), callback=$(filter.callback_error[]), task_done=$(istaskdone(filter_task)), allocations=$(callback_allocations[])")
                 @test completed == :ok
                 with_thread_loop_lock(loop) do _
+                    @test negotiated[] == format
+                    @test observed[index] == (
+                        BufferChunk(0, 6, 3, 0),
+                        ntuple(i -> UInt8(10 * index + i), 6),
+                        AcquisitionIdentity(domain, generation + UInt64(index), UInt64(index)),
+                    )
                     @test received[index] == (UInt64(index), classification, ACQUISITION_TRIGGER_LOW, Int64(index + 100),
                         isodd(index) ? ReferenceTimestamp(typemax(UInt64)-UInt64(index);clock=METADATA_CLOCK_MODEL,duration_nanoseconds=0) : nothing)
                 end

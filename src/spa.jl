@@ -725,15 +725,25 @@ function _parameter_property!(properties, key, value; id::Bool=false)
     return properties
 end
 
+function _buffer_bytes(value, description, signed)
+    value === nothing && return nothing
+    if value isa SPA.Choice
+        values = Int64[_buffer_bytes(item, description, signed) for item in value.values]
+        return SPA.Choice(value.kind, values; flags=value.flags)
+    end
+    value isa Integer || throw(ArgumentError("$description must be an integer"))
+    signed || value >= 0 || throw(ArgumentError("$description cannot be negative"))
+    return _parameter_int64(value, description)
+end
+
 """
     buffers_param(; buffers=nothing, blocks=nothing, size=nothing,
                     stride=nothing, align=nothing, data_types=nothing,
                     metadata_types=nothing, page_size_hint=nothing,
                     id=SPA_PARAM_Buffers)
 
-Build a typed SPA buffer-layout parameter. Integer fields use their native
-`Int32` representation; callers may also supply `SPA.Choice` values for
-negotiation.
+Build a typed SPA buffer-layout parameter. Size and stride use SPA Long, including
+choice values. Counts, masks and alignment use SPA Int.
 
 `page_size_hint` is advisory. PipeWireAO falls back to ordinary pages when the
 requested huge-page allocation is unavailable.
@@ -763,7 +773,14 @@ function buffers_param(;
             "buffer metadata-type mask",
         ),
     )
-        _parameter_property!(properties, key, _parameter_int(value, description))
+        converted = if key == LibPipeWire.SPA_PARAM_BUFFERS_size
+            _buffer_bytes(value, description, false)
+        elseif key == LibPipeWire.SPA_PARAM_BUFFERS_stride
+            _buffer_bytes(value, description, true)
+        else
+            _parameter_int(value, description)
+        end
+        _parameter_property!(properties, key, converted)
     end
     _parameter_property!(
         properties,

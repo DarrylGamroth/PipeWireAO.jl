@@ -296,7 +296,7 @@ end
 @testset "generated ndarray filter ABI" begin
     native = PipeWireAO.LibPipeWire
 
-    @test sizeof(native.pw_ndarray_filter_buffer) == 40
+    @test sizeof(native.pw_ndarray_filter_buffer) == 48
     @test :acquisition ∉ fieldnames(native.pw_ndarray_filter_buffer)
     @test fieldtype(native.pw_ndarray_filter_buffer, :metas) === Ptr{native.spa_meta}
     @test sizeof(native.pw_ndarray_filter_format) == 40
@@ -322,7 +322,7 @@ end
     schemas = ["org.pipewireao.test.ndarray/1"]
     events = [
         native.pw_ndarray_filter_events(
-            UInt32(5),
+            UInt32(6),
             C_NULL,
             NDARRAY_FILTER_TEST_PROCESS,
             C_NULL,
@@ -430,7 +430,7 @@ end
     )
     events = PipeWireAO._ndarray_filter_events(filter)
     storage = PipeWireAO._native_ndarray_filter_ports(NdArrayFilterPort[parameter_port])
-    @test events.version == UInt32(5)
+    @test events.version == UInt32(6)
     @test events.update_parameter != C_NULL
     @test only(storage.native).flags == native.PW_NDARRAY_FILTER_PORT_FLAG_PARAMETER
 
@@ -574,7 +574,7 @@ end
     )
     events = PipeWireAO._ndarray_filter_events(filter)
 
-    @test events.version == UInt32(5)
+    @test events.version == UInt32(6)
 
     status, gain_pointer = invoke_ndarray_filter_prop_info(events, filter, UInt32(0))
     @test status == 0

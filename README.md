@@ -6,8 +6,9 @@
 Julia bindings for PipeWireAO, the adaptive-optics fork of the PipeWire client
 and buffer-negotiation infrastructure.
 
-PipeWireAO 0.9.10 requires Julia 1.13 or newer and `PipeWireAO_jll` 4.0.13+0
-or newer within native major 4. The SDK includes deferred ndarray completion.
+PipeWireAO 0.10 requires Julia 1.13 or newer and `PipeWireAO_jll` 5.x.
+Buffer sizes and offsets are UInt64 and strides are Int64. Use SPA Long
+for buffer sizes and strides and SPA Int for counts, alignment and masks.
 Both the JLL and loaded native library are checked during import.
 
 For GPU-backed ndarray buffers, see [GPUDirect RDMA buffer loans](#gpudirect-rdma-buffer-loans).
@@ -149,7 +150,7 @@ with_registry() do registry
     roundtrip(registry)
     node_global = first(find_globals(
         registry;
-        interface="PipeWire:Interface:Node",
+        interface=NODE_INTERFACE,
     ))
     node = bind(registry, node_global, Node)
     tracker = track_info!(node)
@@ -191,14 +192,26 @@ roundtrip(registry)
 
 profiler_global = only(find_globals(
     registry;
-    interface="PipeWire:Interface:Profiler",
+    interface=PROFILER_INTERFACE,
 ))
 profiler = bind(registry, profiler_global, Profiler;
     on_profile=(profiler, sample) -> println("profile bytes: ", sizeof(sample)))
 ```
 
-Objects can also be created from server factories. Core-created proxies retain
-their core and must be closed or destroyed before it.
+Use `CLIENT_NODE_FACTORY`, `LINK_FACTORY` and `SPA_NODE_FACTORY` to create
+objects from server factories. Core-created proxies retain their core and must
+be closed or destroyed before it. Registry binding selects the lower of the
+advertised and supported interface versions by default. Core and proxy
+listeners can receive `on_bound_properties` when the peer supplies properties.
+
+For parameter enumeration, match replies to the returned sequence. For example,
+`seq = Ref{Cint}()` and `enum_params!(node, SPA.PARAM_PROPS; sequence_out=seq)`
+let the callback compare its sequence with `seq[]`. Use a core round trip to
+fence the full batch. Serialize registration and submission with the loop.
+
+Use `send_command!` with a `node_command` for a node or a `device_command`
+for a device bound at version 4 or higher. Confirm execution through a reply
+or a readback. A successful return only confirms submission.
 
 ```julia
 metadata = create_object(
@@ -614,7 +627,7 @@ contract. Julia callbacks make no hard real-time execution claim.
 PipeWireAO 0.6.13 publishes the prepared source/sink exchange API. The private
 daemon integration test runs separately with
 `julia --project --threads=2,1 test/ndarray_exchange_private_core.jl`.
-Source validation requires native 4.0.13 or newer within major 4.
+Source validation requires native 5.x.
 `PIPEWIREAO_EXCHANGE_TEST_PREFIX` can select a native installation containing
 `bin/pipewire-ao`; the default is the active JLL artifact. The fixture uses an
 isolated runtime directory and daemon socket.
@@ -830,13 +843,12 @@ julia --project=gen gen/generator.jl
 ```
 
 Set `PIPEWIREAO_INCLUDE_ROOT` to the `include` directory of a local native
-installation to generate from that installation. Use native 4.0.13 headers
-or newer within major 4.
+installation to generate from that installation. Use native 5.x headers.
 
 The generator environment is separate from the runtime package, so Clang.jl
 is not a dependency of PipeWireAO.jl users.
 
-## Prepared metadata host release
+## Historical prepared metadata host release (0.9.1)
 
 PipeWireAO 0.9.1 requires PipeWireAO_jll 4.0.1+0 or newer within native major 4.
 Native 4.0.1 includes the FGN prepared Port metadata query in the released host.
@@ -859,14 +871,14 @@ bindings carry [upstream PipeWire and PipeWireAO notices](THIRD_PARTY_NOTICES.md
 ## GPUDirect RDMA buffer loans
 
 Use a native PipeWireAO build with the optional `pipewire/rdma.h` API and
-GPUDirect support. The released 4.0.13 library predates these symbols.
-Build the [native device-loan implementation](https://github.com/DarrylGamroth/PipeWireAO/blob/4b9ab5c85f3146bdafc8f9f10915f89321582cc2/doc/dox/internals/ndarray-rdma.md)
+GPUDirect support. The portable SDK 5 artifact ships CPU support only.
+Build the [native device-loan implementation](https://github.com/DarrylGamroth/PipeWireAO/blob/337bd2bb1623747af6822b1d9c7844525a6b12fe/doc/dox/internals/ndarray-rdma.md)
 with `-Dgpudirect=true`. Follow [Prepared ndarray exchange](#prepared-ndarray-exchange) to
 select the same installation for Julia and the daemon. A build with the
 option disabled can export the symbols and still return `-ENOTSUP`.
 
 Create `RDMAPool(capacities)` in the owning CUDA primary context on a dedicated
-coordinator. Pass owned duplicates from `export_dmabuf(pool, i)` to the peer
+coordinator. Capacities and copy lengths are 64-bit byte counts. Pass owned duplicates from `export_dmabuf(pool, i)` to the peer
 using one-based Julia indices. After peer completion, `with_rdma_frame`
 borrows FD-only FilterBuffers and calls the device executor with a borrowed CUDA
 stream handle and two tuples of addresses. Submit work on that stream or

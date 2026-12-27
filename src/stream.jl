@@ -358,7 +358,7 @@ function _stream_events(stream::T) where {T<:Stream}
     )
     trigger_done = @cfunction(_stream_trigger_done, Cvoid, (Ref{T},))
     return LibPipeWire.pw_stream_events(
-        UInt32(2),
+        LibPipeWire.PW_VERSION_STREAM_EVENTS,
         _NULL_CALLBACK,
         state_changed,
         control_info,
@@ -954,9 +954,9 @@ end
 
 "An owned snapshot of a SPA buffer chunk."
 struct BufferChunk
-    offset::UInt32
-    size::UInt32
-    stride::Int32
+    offset::UInt64
+    size::UInt64
+    stride::Int64
     flags::Int32
 end
 
@@ -1402,6 +1402,7 @@ end
 mutable struct MappedBufferData{DataType<:AbstractPipeWireData}
     pointer::Ptr{UInt8}
     length::Int
+    displacement::Int
     data::DataType
 end
 
@@ -1428,7 +1429,7 @@ data_type(data::AbstractPipeWireData) = _native_data(data).type
 data_flags(data::AbstractPipeWireData) = _native_data(data).flags
 "Return the file descriptor for a PipeWire data plane, or `-1` when absent."
 data_fd(data::AbstractPipeWireData) = _native_data(data).fd
-"Return the page-aligned mapping offset for a file-backed data plane."
+"Return the mapping offset for a file-backed data plane."
 data_map_offset(data::AbstractPipeWireData) = _native_data(data).mapoffset
 "Return whether a PipeWire data plane already has a native memory mapping."
 is_mapped(data::AbstractPipeWireData) = _native_data(data).data != C_NULL
@@ -1436,8 +1437,8 @@ is_mapped(data::AbstractPipeWireData) = _native_data(data).data != C_NULL
 function _allocation_sizes(sizes)
     requested_sizes = Int[]
     for size in sizes
-        0 <= size <= typemax(UInt32) ||
-            throw(ArgumentError("buffer data size is outside UInt32 range"))
+        0 <= size <= typemax(Int) ||
+            throw(ArgumentError("buffer data size exceeds host range"))
         push!(requested_sizes, Int(size))
     end
     return requested_sizes
@@ -1471,8 +1472,8 @@ function _allocate_buffer!(owner, target, buffer, sizes, flags)
                         LibPipeWire.SPA_DATA_MemPtr,
                         native_flags,
                         Int64(-1),
-                        UInt32(0),
-                        UInt32(length(storage[index])),
+                        UInt64(0),
+                        UInt64(length(storage[index])),
                         pointer(storage[index]),
                         current.chunk,
                     ),
@@ -1537,21 +1538,32 @@ function map_data(data::AbstractPipeWireData; writable::Bool=false)
         InvalidStateException("the PipeWire data plane has zero capacity", :empty),
     )
 
+    native.mapoffset <= typemax(Int64) &&
+        native.maxsize <= typemax(Int64) - native.mapoffset ||
+        throw(ArgumentError("mapped plane exceeds the signed file range"))
+    if native.type == LibPipeWire.SPA_DATA_MemFd
+        backing = stat(Base.RawFD(native.fd))
+        native.mapoffset + native.maxsize <= backing.size ||
+            throw(ArgumentError("mapped plane exceeds the backing file"))
+    end
+    page_size = Int(ccall(:getpagesize, Cint, ()))
+    displacement = Int(native.mapoffset % page_size)
+    extent = Base.checked_add(Int(native.maxsize), displacement)
     protection = Cint(1 | (writable ? 2 : 0))
     pointer = ccall(
         :mmap,
         Ptr{Cvoid},
         (Ptr{Cvoid}, Csize_t, Cint, Cint, Cint, Int64),
         C_NULL,
-        Csize_t(native.maxsize),
+        Csize_t(extent),
         protection,
         Cint(1),
         Cint(native.fd),
-        Int64(native.mapoffset),
+        Int64(native.mapoffset) - displacement,
     )
     pointer == Ptr{Cvoid}(typemax(UInt)) &&
         throw(PipeWireError(:mmap, -Base.Libc.errno()))
-    mapping = MappedBufferData(Ptr{UInt8}(pointer), Int(native.maxsize), data)
+    mapping = MappedBufferData(Ptr{UInt8}(pointer) + displacement, Int(native.maxsize), displacement, data)
     finalizer(close, mapping)
     return mapping
 end
@@ -1562,7 +1574,7 @@ end
 
 function Base.close(mapping::MappedBufferData)
     mapping.pointer == C_NULL && return nothing
-    result = ccall(:munmap, Cint, (Ptr{Cvoid}, Csize_t), mapping.pointer, mapping.length)
+    result = ccall(:munmap, Cint, (Ptr{Cvoid}, Csize_t), mapping.pointer - mapping.displacement, mapping.length + mapping.displacement)
     result < 0 && throw(PipeWireError(:munmap, -Base.Libc.errno()))
     mapping.pointer = Ptr{UInt8}(C_NULL)
     mapping.length = 0
@@ -1604,7 +1616,7 @@ end
 function bytes(data::AbstractPipeWireData)
     native, _, chunk = _chunk(data)
     pointer = data_pointer(data)
-    offset = Int(chunk.offset % max(native.maxsize, UInt32(1)))
+    offset = Int(chunk.offset % max(native.maxsize, UInt64(1)))
     size = min(Int(chunk.size), Int(native.maxsize) - offset)
     return UnsafeArray(pointer + offset, (size,))
 end
@@ -1637,7 +1649,7 @@ function set_chunk!(
     0 <= size <= native.maxsize - offset || throw(ArgumentError("chunk size exceeds data capacity"))
     unsafe_store!(
         pointer,
-        LibPipeWire.spa_chunk(UInt32(offset), UInt32(size), Int32(stride), chunk.flags),
+        LibPipeWire.spa_chunk(UInt64(offset), UInt64(size), Int64(stride), chunk.flags, 0),
     )
     return data
 end

@@ -5,7 +5,7 @@ using Test
 function array_exchange_fixture(::Type{T}, count=4) where {T}
     native = PipeWireAO.LibPipeWire
     memory = zeros(UInt8, count * sizeof(T))
-    chunk = Ref(native.spa_chunk(UInt32(0), UInt32(length(memory)), Int32(sizeof(T)), Int32(0)))
+    chunk = Ref(native.spa_chunk(UInt32(0), UInt32(length(memory)), Int32(sizeof(T)), Int32(0), UInt32(0)))
     header = Ref(native.spa_meta_header(UInt32(0), UInt32(0), Int64(0), Int64(0), UInt64(1)))
     records=MetadataSnapshot((MetadataRequirement(SPA.META_HEADER),MetadataRequirement(SPA.META_ACQUISITION_IDENTITY),MetadataRequirement(SPA.META_EXPOSURE_TIMING),MetadataRequirement(SPA.META_REFERENCE_TIMESTAMP)))
     metadata=records.descriptors
@@ -74,7 +74,7 @@ end
         @test !haskey(object, native.SPA_PARAM_BUFFERS_stride)
         @test pod_value(Int32, object[native.SPA_PARAM_BUFFERS_metaType].value) ==
             Int32(UInt32(1) << SPA.META_HEADER)
-        @test pod_value(Int32, object[native.SPA_PARAM_BUFFERS_size].value) == payload_size(format)
+        @test pod_value(Int64, object[native.SPA_PARAM_BUFFERS_size].value) == payload_size(format)
         @test pod_value(Int32, object[native.SPA_PARAM_BUFFERS_blocks].value) == 1
         fixture = array_exchange_fixture(Float32, length(values))
         GC.@preserve fixture begin
@@ -98,7 +98,7 @@ end
             @test_throws ArgumentError PipeWireAO._array_read!(reader, fixture.buffer)
             set_chunk!(buffer_data(fixture.buffer); size=payload_size(format) - sizeof(Float32), stride=0)
             @test_throws ArgumentError PipeWireAO._array_read!(reader, fixture.buffer)
-            fixture.chunk[] = native.spa_chunk(UInt32(0), UInt32(payload_size(format) + sizeof(Float32)), Int32(0), Int32(0))
+            fixture.chunk[] = native.spa_chunk(UInt32(0), UInt32(payload_size(format) + sizeof(Float32)), Int32(0), Int32(0), UInt32(0))
             @test_throws ArgumentError PipeWireAO._array_read!(reader, fixture.buffer)
         end
     end

@@ -1209,7 +1209,15 @@ end
         property.key == PipeWireAO.LibPipeWire.SPA_PARAM_META_size
     )) == Int32(sizeof(PipeWireAO.LibPipeWire.spa_meta_header))
     @test pod_value(SPA.Parameter, Pod(io)) == io
-    @test_throws ArgumentError buffers_param(size=big(typemax(Int32)) + 1)
+    wide = Int64(1) << 32
+    sizes = SPA.Choice(SPA.CHOICE_RANGE, Int64[wide + 4, 4, wide + 8])
+    layout = buffers_param(buffers=2, size=sizes, stride=-wide)
+    properties = pod_value(SPA.Parameter, Pod(layout)).object.properties
+    @test pod_value(Int32, properties[1].value) == 2
+    @test pod_value(SPA.Choice{Int64}, properties[2].value) == sizes
+    @test pod_value(Int64, properties[3].value) == -wide
+    @test_throws ArgumentError buffers_param(size=-1)
+    @test_throws ArgumentError buffers_param(size=big(typemax(Int64)) + 1)
 
     latency = latency_param(
         PipeWireAO.LibPipeWire.SPA_DIRECTION_OUTPUT;

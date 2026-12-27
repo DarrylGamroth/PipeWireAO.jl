@@ -6,6 +6,19 @@ using Test, PipeWireAO, Libdl
     dlsym(library, :test_flushes)
     @test_throws ArgumentError RDMAPool([16])
     @test_throws PipeWireError RDMAPool([16, 0])
+    wide = UInt64(1) << 32
+    large = RDMAPool([wide + 64, wide + 32])
+    try
+        @test sizeof(eltype(large.ports)) == 40
+        io = Base.fdio(export_dmabuf(large, 1), true)
+        try
+            @test stat(io).size >= wide + 64
+        finally
+            close(io)
+        end
+    finally
+        close(large)
+    end
     pool = RDMAPool([16, 32])
     try
         @test isopen(pool)
@@ -32,7 +45,7 @@ end
 
 function loan_buffer(fd, size)
     native = PipeWireAO.LibPipeWire
-    chunk = [native.spa_chunk(0, size, 1, 0)]
+    chunk = [native.spa_chunk(0, size, 1, 0, 0)]
     data = [native.spa_data(native.SPA_DATA_DmaBuf, SPA.DATA_FLAG_READWRITE,
         reinterpret(Cint, fd), 0, 16, C_NULL, pointer(chunk))]
     spa = [native.spa_buffer(0, 1, C_NULL, pointer(data))]
