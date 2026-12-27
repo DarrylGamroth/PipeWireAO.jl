@@ -1,5 +1,5 @@
 using PipeWireAO, Test
-include("private_core.jl")
+isdefined(@__MODULE__, :with_array_exchange_private_core) || include("private_core.jl")
 
 function command_test_filter(; remote=nothing)
     format = NdArrayFormat(NdArray.U8, (1,); layout=NdArray.COLUMN_MAJOR,

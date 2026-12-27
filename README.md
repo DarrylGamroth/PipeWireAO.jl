@@ -11,6 +11,10 @@ Buffer sizes and offsets are UInt64 and strides are Int64. Use SPA Long
 for buffer sizes and strides and SPA Int for counts, alignment and masks.
 Both the JLL and loaded native library are checked during import.
 
+For GPU-backed ndarray buffers, see [GPUDirect RDMA buffer loans](#gpudirect-rdma-buffer-loans).
+The minimum SDK check above covers ordinary host operation. Direct device
+loans require a newer native build and matching Julia bindings.
+
 The package is being built in layers:
 
 - `PipeWireAO_jll` supplies reproducible Linux artifacts.
@@ -863,3 +867,71 @@ completed checks and platform boundaries.
 
 PipeWireAO.jl is available under the [MIT License](LICENSE). The generated
 bindings carry [upstream PipeWire and PipeWireAO notices](THIRD_PARTY_NOTICES.md).
+
+## GPUDirect RDMA buffer loans
+
+Use a native PipeWireAO build with the optional `pipewire/rdma.h` API and
+GPUDirect support. The released 4.0.13 library predates these symbols.
+Build the [native device-loan implementation](https://github.com/DarrylGamroth/PipeWireAO/blob/4b9ab5c85f3146bdafc8f9f10915f89321582cc2/doc/dox/internals/ndarray-rdma.md)
+with `-Dgpudirect=true`. Follow [Prepared ndarray exchange](#prepared-ndarray-exchange) to
+select the same installation for Julia and the daemon. A build with the
+option disabled can export the symbols and still return `-ENOTSUP`.
+
+Create `RDMAPool(capacities)` in the owning CUDA primary context on a dedicated
+coordinator. Pass owned duplicates from `export_dmabuf(pool, i)` to the peer
+using one-based Julia indices. After peer completion, `with_rdma_frame`
+borrows FD-only FilterBuffers and calls the device executor with a borrowed CUDA
+stream handle and two tuples of addresses. Submit work on that stream or
+join all other work to it before returning. Returning false or throwing discards publication. Synchronous
+finish waits for the pool stream. Only notify the peer
+after accepted completion. On finish failure, quarantine every loan.
+
+For stock synchronous host callbacks use `NdArrayFilter(...; staged_rdma=pool)`.
+Prepare 2 to 64 repetitions of all input capacities followed by all output
+capacities per repetition. Export input slots before construction. The filter
+allocates output DMA-BUFs. Require peer DMA completion before every queue or
+return. The data loop waits for D2H staging before the callback and H2D
+completion before output publication. Close the filter before the pool.
+
+For one 1024-element Float32 input and one 64-element Float32 output,
+two rotations at zero offset have the following layout. This example
+computes the layout without creating a GPU context.
+
+```julia
+port_bytes = [1024, 64] .* sizeof(Float32)
+capacities = repeat(port_bytes, 2)
+producer_slots = 1:length(port_bytes):length(capacities)
+@assert capacities == [4096, 256, 4096, 256]
+@assert collect(producer_slots) == [1, 3]
+```
+
+Use these indices with `export_dmabuf` before attaching the filter. C and
+Rust number the same producer slots 0 and 2. Count data ports only. Neither
+pool mode accepts parameter ports on a native ndarray filter.
+
+Stop the peer and release registrations and duplicate FDs before calling
+`close(pool)`. Dropping a pool cannot establish peer quiescence and does
+not free device memory. The stand-in test in `test/rdma.jl` requires a local
+CPU-only provider selected through the JLL library preference.
+
+For direct execution pass `device_rdma=pool` to `NdArrayFilter` with a
+dedicated `on_process(stream, inputs, outputs)` callback. The stream is a
+borrowed CUDA stream handle. Payload addresses refer to device memory.
+Never wrap them in Julia host arrays. Submit work on this stream before
+returning. PipeWireAO waits before publication. The pool ownership, peer
+completion and shutdown rules above also apply to this mode.
+
+### Publication contracts
+
+| Julia entry point | How to withhold an output |
+| --- | --- |
+| `with_rdma_frame` | Return `false` from the executor to discard all outputs. Exceptions propagate after cleanup. |
+| `NdArrayFilter` with `device_rdma` | Call `set_output_available!(output, false)` for each withheld output. The callback return value is ignored. |
+
+For FIFO and independent delivery, check `input_available(input)` before
+accessing the payload or metadata. Set each output unavailable before
+starting conditional work. For accepted results, propagate the correct
+source metadata with `propagate_metadata!` and mark the output available.
+A thrown callback exception is a filter error. Use availability for normal
+per-frame rejection. Withholding publication cannot undo device writes or
+a controller update.

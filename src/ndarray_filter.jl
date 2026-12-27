@@ -238,7 +238,7 @@ abstract type AbstractCommandReceiver end
                   property_info=SPA.PropInfo[], on_get_properties=nothing,
                   on_properties=nothing, on_apply_properties=nothing, on_reset=nothing,
                   independent_inputs=false, fifo_inputs=false, run_control=false,
-                  reset_control=false)
+                  reset_control=false, staged_rdma=nothing, device_rdma=nothing)
 
 Create an unconnected PipeWire node with exact packed-ndarray ports. The
 callbacks are ordinary Julia callables:
@@ -248,6 +248,12 @@ callbacks are ordinary Julia callables:
 - `on_process(filter, inputs, outputs)` receives borrowed direction-local
   frame-data buffer collections. Parameter Ports are excluded. It must not
   retain them after returning.
+- `staged_rdma=pool` retains the host callback and stages complete frames.
+  With `device_rdma=pool`, the callback receives `(stream, inputs, outputs)`
+  instead. Treat payloads as device addresses. Submit on the borrowed CUDA
+  stream or join work to it before returning. Check `input_available` before
+  accessing sparse inputs. Use `set_output_available!` to control publication.
+  Neither mode accepts parameter ports. Close the filter before the pool.
 - `on_parameter(filter, input_port, parameter)` runs on an owned serial worker
   for a sparse Parameter Port. `input_port` is its one-based direction-local
   input index. The callback may allocate and block while copying or preparing
@@ -603,6 +609,8 @@ end
 function NdArrayFilter(
     name::AbstractString,
     port_declarations;
+    staged_rdma=nothing,
+    device_rdma=nothing,
     remote::Union{Nothing,AbstractString}=nothing,
     on_prepare=nothing,
     on_process,
@@ -697,7 +705,21 @@ function NdArrayFilter(
                 pointer_from_objref(filter),
             ),
         )
-        _check_result(:pw_ndarray_filter_new, LibPipeWire.pw_ndarray_filter_new(config, result))
+        if !isnothing(device_rdma)
+            isnothing(staged_rdma) || throw(ArgumentError("select one RDMA mode"))
+            pool = device_rdma::RDMAPool
+            isopen(pool) || throw(InvalidStateException("closed RDMA pool", :closed))
+            callback = _device_process_pointer(typeof(filter))
+            _check_result(:pw_ndarray_filter_new_device,
+                LibPipeWire.pw_ndarray_filter_new_device(config, pool.handle, callback, result))
+        elseif isnothing(staged_rdma)
+            _check_result(:pw_ndarray_filter_new, LibPipeWire.pw_ndarray_filter_new(config, result))
+        else
+            pool = staged_rdma::RDMAPool
+            isopen(pool) || throw(InvalidStateException("closed RDMA pool", :closed))
+            _check_result(:pw_ndarray_filter_new_staged,
+                LibPipeWire.pw_ndarray_filter_new_staged(config, pool.handle, result))
+        end
     end
     result[] == C_NULL && throw(
         PipeWireError(
