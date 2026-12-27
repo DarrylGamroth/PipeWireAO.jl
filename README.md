@@ -871,14 +871,14 @@ bindings carry [upstream PipeWire and PipeWireAO notices](THIRD_PARTY_NOTICES.md
 ## GPUDirect RDMA buffer loans
 
 Use a native PipeWireAO build with the optional `pipewire/rdma.h` API and
-GPUDirect support. The released 4.0.13 library predates these symbols.
-Build the [native device-loan implementation](https://github.com/DarrylGamroth/PipeWireAO/blob/4b9ab5c85f3146bdafc8f9f10915f89321582cc2/doc/dox/internals/ndarray-rdma.md)
+GPUDirect support. The portable SDK 5 artifact ships CPU support only.
+Build the [native device-loan implementation](https://github.com/DarrylGamroth/PipeWireAO/blob/0731fa21e2e3d9fb89e6048c26b1877b9be982ba/doc/dox/internals/ndarray-rdma.md)
 with `-Dgpudirect=true`. Follow [Prepared ndarray exchange](#prepared-ndarray-exchange) to
 select the same installation for Julia and the daemon. A build with the
 option disabled can export the symbols and still return `-ENOTSUP`.
 
 Create `RDMAPool(capacities)` in the owning CUDA primary context on a dedicated
-coordinator. Pass owned duplicates from `export_dmabuf(pool, i)` to the peer
+coordinator. Capacities and copy lengths are 64-bit byte counts. Pass owned duplicates from `export_dmabuf(pool, i)` to the peer
 using one-based Julia indices. After peer completion, `with_rdma_frame`
 borrows FD-only FilterBuffers and calls the device executor with a borrowed CUDA
 stream handle and two tuples of addresses. Submit work on that stream or
