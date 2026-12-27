@@ -872,7 +872,7 @@ bindings carry [upstream PipeWire and PipeWireAO notices](THIRD_PARTY_NOTICES.md
 
 Use a native PipeWireAO build with the optional `pipewire/rdma.h` API and
 GPUDirect support. The portable SDK 5 artifact ships CPU support only.
-Build the [native device-loan implementation](https://github.com/DarrylGamroth/PipeWireAO/blob/0731fa21e2e3d9fb89e6048c26b1877b9be982ba/doc/dox/internals/ndarray-rdma.md)
+Build the [native device-loan implementation](https://github.com/DarrylGamroth/PipeWireAO/blob/337bd2bb1623747af6822b1d9c7844525a6b12fe/doc/dox/internals/ndarray-rdma.md)
 with `-Dgpudirect=true`. Follow [Prepared ndarray exchange](#prepared-ndarray-exchange) to
 select the same installation for Julia and the daemon. A build with the
 option disabled can export the symbols and still return `-ENOTSUP`.
