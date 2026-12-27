@@ -67,6 +67,16 @@ jobs:
           ref: 337bd2bb1623747af6822b1d9c7844525a6b12fe
           path: native
           persist-credentials: false
+      - name: Verify device command versions and delivery on a private core
+        run: |
+          sdk=$(julia --startup-file=no --project=. -e 'using PipeWireAO_jll; print(PipeWireAO_jll.artifact_dir)')
+          export PKG_CONFIG_PATH="$sdk/lib/pkgconfig"
+          export PIPEWIREAO_TEST_DEVICE_DIR="$RUNNER_TEMP/binding-device"
+          mkdir -p "$PIPEWIREAO_TEST_DEVICE_DIR"
+          cc -std=gnu11 -fPIC -shared native/src/tests/module-binding-device.c \
+            $(pkg-config --cflags --libs libpipewire-ao-5.0) \
+            -o "$PIPEWIREAO_TEST_DEVICE_DIR/libpipewire-module-binding-device.so"
+          julia --startup-file=no --project=. --threads=2 --code-coverage=user test/device_commands_private_core.jl
       - name: Exercise RDMA bindings with the native CPU driver double
         run: |
           sudo apt-get update
