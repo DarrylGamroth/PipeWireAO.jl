@@ -131,6 +131,43 @@ with_registry() do registry
 end
 ```
 
+When every transition matters, queue the owned `on_info` deltas and call
+`merge_info(previous, delta)` on the control loop in delivery order. For
+example, this single-owner consumer drains one batch after a round trip.
+
+```julia
+function observe_node(visit, registry, node_global)
+    pending = NodeInfo[]
+    node = bind(registry, node_global, Node;
+        on_info=(_, delta) -> push!(pending, delta))
+    try
+        roundtrip(node)
+        current = nothing
+        for delta in pending
+            current = merge_info(current, delta)
+            visit(delta, current)
+        end
+    finally
+        close(node)
+    end
+end
+```
+
+`delta.change_mask` describes one event. The result accumulates the mask and
+retains unmentioned fields. A masked empty value clears its field. Dictionaries,
+parameter vectors and Format PODs are already owned by Julia. Treat them as
+read-only because snapshots share them. The merger preserves supplied
+`ParamInfo.user` and `sequence` values. Native tracking maintains its own
+parameter counters.
+
+For continuous delivery, bound the queue, handle overflow and keep a separate
+snapshot per binding. Discard it on removal. Tag queued events with the binding
+generation or object serial and reject stale events before merging, even when
+the server reuses an ID. Validate all four raw Link endpoint IDs on each event.
+The snapshot retains the first endpoints. Port direction and Factory name,
+type and version follow each update. Node, Port, Device, Link, Client and
+Factory deltas are supported. See the [MediaSession parity checks](docs/INFO_MERGE_VALIDATION.md).
+
 `track_info!` adds an opt-in `InfoTracker` for nodes, ports, devices, and
 links. Raw `on_info` callbacks still receive PipeWire protocol deltas; the
 tracker uses native `pw_*_info_merge` with `reset=false` to merge deltas into

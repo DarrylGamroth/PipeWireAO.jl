@@ -77,6 +77,10 @@ struct LinkInfo
     properties::Dict{String,String}
 end
 
+"Client info change-mask bit for properties."
+const CLIENT_CHANGE_PROPERTIES = UInt64(1) << 0
+"Factory info change-mask bit for properties."
+const FACTORY_CHANGE_PROPERTIES = UInt64(1) << 0
 "Node info change-mask bit for the input-port count."
 const NODE_CHANGE_INPUT_PORTS = UInt64(1) << 0
 "Node info change-mask bit for the output-port count."

@@ -159,6 +159,8 @@ export metadata_is_transport_owned, MetadataRecord, metadata_record, set_metadat
     FILTER_PORT_ALLOC_BUFFERS,
     FILTER_PORT_MAP_BUFFERS,
     FILTER_TRIGGER,
+    CLIENT_CHANGE_PROPERTIES,
+    FACTORY_CHANGE_PROPERTIES,
     DEVICE_CHANGE_PARAMS,
     DEVICE_CHANGE_PROPERTIES,
     LINK_CHANGE_FORMAT,
@@ -260,6 +262,7 @@ export metadata_is_transport_owned, MetadataRecord, metadata_record, set_metadat
     last_error,
     load_module,
     map_data,
+    merge_info,
     main_loop,
     node_id,
     notify_properties!,
@@ -367,6 +370,7 @@ include("spa.jl")
 include("run_control.jl")
 include("props_buffer.jl")
 include("objects.jl")
+include("merge_info.jl")
 include("link.jl")
 include("ndarray_filter.jl")
 include("command_endpoint.jl")

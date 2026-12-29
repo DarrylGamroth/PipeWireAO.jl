@@ -4,6 +4,7 @@ include("native_sdk.jl")
 
 include("aqua.jl")
 include("current_info.jl")
+include("merge_info.jl")
 include("main_loop_iteration.jl")
 include("thread_loop_allocations.jl")
 include("thread_loop_interrupt.jl")
