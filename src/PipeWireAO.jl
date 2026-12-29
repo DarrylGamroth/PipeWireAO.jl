@@ -67,6 +67,7 @@ export metadata_is_transport_owned, MetadataRecord, metadata_record, set_metadat
     Global,
     InfoTracker,
     Link,
+    LinkEndpoint,
     LinkInfo,
     LinkState,
     LoopChannel,
@@ -204,6 +205,7 @@ export metadata_is_transport_owned, MetadataRecord, metadata_record, set_metadat
     context_properties,
     core_properties,
     current_info,
+    create_link,
     create_object,
     data_pointer,
     input_available,
@@ -365,6 +367,7 @@ include("spa.jl")
 include("run_control.jl")
 include("props_buffer.jl")
 include("objects.jl")
+include("link.jl")
 include("ndarray_filter.jl")
 include("command_endpoint.jl")
 include("stream.jl")

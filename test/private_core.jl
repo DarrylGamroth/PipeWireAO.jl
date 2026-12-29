@@ -2,7 +2,7 @@ include("native_sdk.jl")
 using PipeWireAO
 using Test
 
-function with_array_exchange_private_core(f; device_module_dir=nothing)
+function with_array_exchange_private_core(f; device_module_dir=nothing, allow_passive=false)
     prefix = get(ENV, "PIPEWIREAO_EXCHANGE_TEST_PREFIX", String(PipeWireAO.LibPipeWire.PipeWireAO_jll.artifact_dir))
     libdir = isdir(joinpath(prefix, "lib", "x86_64-linux-gnu")) ? joinpath(prefix, "lib", "x86_64-linux-gnu") : joinpath(prefix, "lib")
     daemon_path = joinpath(prefix, "bin", "pipewire-ao")
@@ -19,7 +19,7 @@ function with_array_exchange_private_core(f; device_module_dir=nothing)
             { name = libpipewire-module-scheduler-v1 }
             { name = libpipewire-module-protocol-native }
             { name = libpipewire-module-client-node }
-            { name = libpipewire-module-link-factory }
+            { name = libpipewire-module-link-factory args = { allow.link.passive = $allow_passive } }
             { name = libpipewire-module-spa-node-factory }
             { name = libpipewire-module-metadata }
             { name = libpipewire-module-access }

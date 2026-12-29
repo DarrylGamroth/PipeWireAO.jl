@@ -254,6 +254,37 @@ streams, and filters. Stream and filter listeners can observe the complete
 managed event surface, including process and destroy notifications. A warmed
 process listener remains allocation-free when its callback does not allocate.
 
+## Linking selected Ports
+
+Capture both endpoints from the same registry at discovery time. Keep the
+`LinkEndpoint` values until submission so that a reused global ID cannot
+silently change the selection in the client's registry.
+
+```julia
+# Each argument is a Global copied from this registry during discovery.
+output = LinkEndpoint(source_node, source_port)
+input = LinkEndpoint(sink_node, sink_port)
+
+# Later, on the MainLoop owner thread or from a ThreadLoop client
+link = create_link(registry, output, input;
+    properties=Dict("object.path" => "example/camera", "link.passive" => "true"),
+    on_info=(_, info) -> println(info.state))
+```
+
+The helper checks the original Node and Port IDs, serials, parent and
+direction against the tracked registry before calling the standard Link
+factory. It acquires the recursive ThreadLoop lock, so an existing
+`with_thread_loop_lock` block can include other checks. On a MainLoop,
+serialize discovery and submission with dispatch on the owner thread.
+A registry with stopped global tracking cannot validate a selection.
+Discard selections when reconnecting.
+
+Submission performs no round trip. A remote replacement can still race
+creation. Check asynchronous errors, bound identity and negotiated Format
+before using the route. The caller owns the non-lingering proxy. Close it
+before the core, under `with_thread_loop_lock` on a running ThreadLoop.
+Use `create_object` directly for automatic selection or lingering Links.
+
 ## SPA POD values
 
 Scalar SPA PODs have owned Julia representations. Use the typed `pod_value`

@@ -10,16 +10,14 @@ function array_exchange_link(core, registry, source, sink)
             !isempty(find_globals(registry; interface="PipeWire:Interface:Port",
             properties=("node.id" => string(node_id(sink)), "port.direction" => "in")))
     end == :ok || error("ndarray stream port deadline expired")
-    output = only(find_globals(registry; interface="PipeWire:Interface:Port",
-        properties=("node.id" => string(node_id(source)), "port.direction" => "out")))
-    input = only(find_globals(registry; interface="PipeWire:Interface:Port",
-        properties=("node.id" => string(node_id(sink)), "port.direction" => "in")))
     return with_thread_loop_lock(main_loop(core)) do _
-        create_object(core, LINK_FACTORY, Link; properties=Dict(
-            "link.output.node" => string(node_id(source)), "link.output.port" => string(output.id),
-            "link.input.node" => string(node_id(sink)), "link.input.port" => string(input.id),
-            "object.linger" => "false",
-        ))
+        function endpoint(stream, direction)
+            node = registry[node_id(stream)]
+            port = only(find_globals(registry; interface=PORT_INTERFACE,
+                properties=("node.id" => string(node.id), "port.direction" => direction)))
+            return LinkEndpoint(node, port)
+        end
+        create_link(registry, endpoint(source, "out"), endpoint(sink, "in"))
     end
 end
 
