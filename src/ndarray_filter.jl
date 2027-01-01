@@ -327,6 +327,7 @@ mutable struct NdArrayFilter{Callbacks}
     output_port_indices::Vector{UInt32}
     metadata_enabled::Bool
     command_receivers::IdDict{AbstractCommandReceiver,Nothing}
+    profile_buffer::Union{Nothing,Vector{UInt64}}
 end
 
 function _record_ndarray_filter_callback_error(filter::NdArrayFilter, error)
@@ -681,6 +682,7 @@ function NdArrayFilter(
         UInt32[index - 1 for (index, port) in enumerate(p for p in ports if p.direction == DIRECTION_OUTPUT)],
         any(port -> !isempty(port.metadata), ports),
         IdDict{AbstractCommandReceiver,Nothing}(),
+        nothing,
     )
     storage = _native_ndarray_filter_ports(ports)
     events = [_ndarray_filter_events(filter)]

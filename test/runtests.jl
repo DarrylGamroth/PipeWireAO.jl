@@ -9,6 +9,7 @@ include("main_loop_iteration.jl")
 include("thread_loop_allocations.jl")
 include("thread_loop_interrupt.jl")
 include("stream_state_allocations.jl")
+include("profile_buffer.jl")
 include("filter_state_allocations.jl")
 include("filter_param_limits.jl")
 include("ndarray_filter.jl")
@@ -834,7 +835,14 @@ include("examples.jl")
     @test isopen(stream)
     @test main_loop(stream) === main_loop(core)
     @test isconcretetype(typeof(stream))
-    @test all(isconcretetype, fieldtypes(typeof(stream)))
+    for name in fieldnames(typeof(stream))
+        T = fieldtype(typeof(stream), name)
+        if name in (:profile_buffer, :latency_buffer)
+            @test T === Union{Nothing,Vector{UInt64}}
+        else
+            @test isconcretetype(T)
+        end
+    end
     @test all(isconcretetype, fieldtypes(StreamControl))
     @test all(isconcretetype, fieldtypes(StreamIO))
     @test all(isconcretetype, fieldtypes(StreamTime))
