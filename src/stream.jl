@@ -151,6 +151,8 @@ mutable struct Stream{CoreType<:CoreConnection,Callbacks}
     buffer_owners::Dict{Ptr{LibPipeWire.pw_buffer},Vector{Vector{UInt8}}}
     callbacks_active::Bool
     connected::Bool
+    profile_buffer::Union{Nothing,Vector{UInt64}}
+    latency_buffer::Union{Nothing,Vector{UInt64}}
 end
 
 function _stream_control_info(
@@ -437,6 +439,8 @@ function Stream(
         Dict{Ptr{LibPipeWire.pw_buffer},Vector{Vector{UInt8}}}(),
         true,
         false,
+        nothing,
+        nothing,
     )
     try
         events[] = _stream_events(stream)
