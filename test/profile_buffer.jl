@@ -37,3 +37,32 @@
         @test_skip "The loaded SDK predates node timing"
     end
 end
+
+@testset "Optional stage timing on an ndarray filter" begin
+    if PipeWireAO.supports_node_timing()
+        format = NdArrayFormat(NdArray.U8, (1,); layout=NdArray.COLUMN_MAJOR)
+        ports = (
+            NdArrayFilterPort("input", PipeWireAO.DIRECTION_INPUT, format),
+            NdArrayFilterPort("output", PipeWireAO.DIRECTION_OUTPUT, format),
+        )
+        filter = NdArrayFilter("timing-test", ports; on_process=Returns(nothing))
+        attach! = PipeWireAO.set_profile_buffer!
+        try
+            # SPA_PROFILER_STAGE_WORDS includes two activation timestamps.
+            buffer = zeros(UInt64, 1044 + 5 * 16_384 + 2)
+            buffer[1] = 3 # SPA_PROFILER_TIMING_JULIA
+            buffer[3] = 1
+            @test attach!(filter, buffer) === filter
+            @test filter.profile_buffer === buffer
+            @test_throws SystemError attach!(filter, zeros(UInt64, 3))
+            @test filter.profile_buffer === buffer
+            @test attach!(filter, nothing) === filter
+            @test isnothing(filter.profile_buffer)
+        finally
+            close(filter)
+        end
+        @test_throws InvalidStateException attach!(filter, nothing)
+    else
+        @test_skip "The loaded SDK predates node timing"
+    end
+end
